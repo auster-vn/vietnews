@@ -1,5 +1,5 @@
-import MainFeed from "@/components/MainFeed";
-import { selectStory, type Filters, type NewsSource, type Story } from "@/lib/reader";
+import ReaderDeck from "@/components/ReaderDeck";
+import { filterStories, storyBrief, type Filters, type NewsSource, type Story } from "@/lib/reader";
 
 type Params = Promise<Record<string, string | string[] | undefined>>;
 const string = (value: string | string[] | undefined) => typeof value === "string" ? value : "";
@@ -36,7 +36,15 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
     query.set("around", storyId);
     page = validId ? await readApi<Story[]>(`/api/articles?${query}`, 60) : [];
   }
-  const selected = selectStory(page || [], filters, storyId);
-  return <MainFeed filters={filters} sources={sources || []} {...selected} failed={page === null}
+  const {matches, availableCategories} = filterStories(page || [], filters);
+  // Search the complete lead on the server; only send the fields needed to read this window.
+  const cards = matches.map((story): Story => ({
+    id: story.id, title: story.title, source: story.source, source_url: story.source_url,
+    category: story.category, language: story.language, published_at: story.published_at, summary: storyBrief(story),
+    reader_image: story.reader_image, reader_image_alt: story.reader_image_alt,
+    thumbnail_url: story.thumbnail_url === story.reader_image ? null : story.thumbnail_url,
+    rendered_image_url: story.rendered_image_url === story.reader_image ? null : story.rendered_image_url,
+  }));
+  return <ReaderDeck filters={filters} sources={sources || []} cards={cards} availableCategories={availableCategories} failed={page === null}
     missingStory={Boolean(storyId && page && !page.length)}/>;
 }

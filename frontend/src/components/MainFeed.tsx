@@ -2,8 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import Image from "next/image";
+import Image, { getImageProps } from "next/image";
 import SwipeStory from "./SwipeStory";
 import { canOptimizeImage } from "../../image-hosts.mjs";
 import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, Globe2, ListFilter, Newspaper, Search } from "lucide-react";
@@ -13,6 +12,8 @@ const dateFormat = new Intl.DateTimeFormat("vi-VN", {
   day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit",
   hourCycle: "h23", timeZone: "Asia/Ho_Chi_Minh",
 });
+
+const photoSizes = "(width < 34rem) 92vw, (width < 60rem) and (max-aspect-ratio: 11/10) min(92vw, 44rem), (width < 43rem) and (height >= 32rem) 92vw, (width <= 70rem) and (max-aspect-ratio: 4/5) min(92vw, 50rem), (width < 64rem) 42vw, (width < 80rem) 51vw, 620px";
 
 function StoryPhoto({ story, publisher }: { story: Story; publisher: string }) {
   const urls = [...new Set([story.reader_image, story.thumbnail_url, story.rendered_image_url].filter(
@@ -28,18 +29,19 @@ function StoryPhoto({ story, publisher }: { story: Story; publisher: string }) {
   if (!current) return <figure className="photo-unavailable"><Newspaper aria-hidden="true" strokeWidth={1.3}/>
     <figcaption>Bìa minh họa · {publisher}</figcaption></figure>;
   return <figure className="story-photo"><Image key={index} ref={ref} src={current.url} width={1200} height={750}
-    sizes="(width < 34rem) 92vw, (width < 60rem) and (max-aspect-ratio: 11/10) min(92vw, 44rem), (width < 43rem) and (height >= 32rem) 92vw, (width <= 70rem) and (max-aspect-ratio: 4/5) min(92vw, 50rem), (width < 64rem) 42vw, (width < 80rem) 51vw, 620px" loading="eager" fetchPriority="high"
+    sizes={photoSizes} loading="eager" fetchPriority="high"
     unoptimized={current.direct} referrerPolicy="no-referrer" onError={() => setIndex(index + 1)}
     alt={current.url === story.reader_image && story.reader_image_alt ? story.reader_image_alt : `Hình trong bản tin của ${publisher}`}/></figure>;
 }
 
 interface Props {
   filters: Filters; sources: NewsSource[]; story: Story | null; failed: boolean; missingStory?: boolean;
+  onNavigate: (url: string) => void; nextStory: Story | null;
   previousUrl: string | null; nextUrl: string | null; availableCategories: string[];
 }
 
 export default function MainFeed({ filters, sources, story, failed, missingStory,
-  previousUrl, nextUrl, availableCategories }: Props) {
+  previousUrl, nextUrl, availableCategories, onNavigate, nextStory }: Props) {
   const {language, source, q, category} = filters;
   const publishers = sources.filter(item => item.language === language);
   const publisher = publishers.find(item => item.id === story?.source)?.name ||
@@ -53,21 +55,33 @@ export default function MainFeed({ filters, sources, story, failed, missingStory
       window.scrollTo(0, 0);
     }
   }, [story?.id]);
-  const router = useRouter();
+  const nextPhoto = nextStory?.reader_image || nextStory?.thumbnail_url || nextStory?.rendered_image_url;
   useEffect(() => {
-    if (previousUrl) router.prefetch(previousUrl);
-    if (nextUrl) router.prefetch(nextUrl);
-  }, [router, previousUrl, nextUrl]);
+    if (!nextPhoto || !/^(https:\/\/|\/uploads\/)/.test(nextPhoto)) return;
+    const connection = (navigator as Navigator & {connection?: {saveData?: boolean}}).connection;
+    if (connection?.saveData) return;
+    const timer = window.setTimeout(() => {
+      const {props} = getImageProps({src: nextPhoto, width: 1200, height: 750, sizes: photoSizes,
+        unoptimized: !canOptimizeImage(nextPhoto), alt: ""});
+      const preview = new window.Image();
+      preview.referrerPolicy = "no-referrer";
+      preview.fetchPriority = "low";
+      if (props.sizes) preview.sizes = props.sizes;
+      if (props.srcSet) preview.srcset = props.srcSet;
+      preview.src = props.src;
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [nextPhoto]);
   useEffect(() => {
     const navigate = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
           (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable=true]"))) return;
       const url = event.key === "ArrowLeft" ? previousUrl : event.key === "ArrowRight" ? nextUrl : null;
-      if (url) { event.preventDefault(); router.push(url); }
+      if (url) { event.preventDefault(); onNavigate(url); }
     };
     window.addEventListener("keydown", navigate);
     return () => window.removeEventListener("keydown", navigate);
-  }, [router, previousUrl, nextUrl]);
+  }, [onNavigate, previousUrl, nextUrl]);
   const brief = story ? storyBrief(story) : "";
   return (
     <main className="reader">
@@ -88,8 +102,8 @@ export default function MainFeed({ filters, sources, story, failed, missingStory
             <summary aria-label="Tùy chọn bản tin"><ListFilter size={18}/></summary>
             <div className="filter-popover">
               {(previousUrl || nextUrl) && <nav className="story-menu-links" aria-label="Chuyển bản tin">
-                {previousUrl && <Link href={previousUrl} rel="prev"><ArrowLeft size={16}/> Tin trước</Link>}
-                {nextUrl && <Link href={nextUrl} rel="next">Tin tiếp <ArrowRight size={16}/></Link>}
+                {previousUrl && <Link href={previousUrl} prefetch={false} onNavigate={event => { event.preventDefault(); onNavigate(previousUrl); }} rel="prev"><ArrowLeft size={16}/> Tin trước</Link>}
+                {nextUrl && <Link href={nextUrl} prefetch={false} onNavigate={event => { event.preventDefault(); onNavigate(nextUrl); }} rel="next">Tin tiếp <ArrowRight size={16}/></Link>}
               </nav>}
               <form action="/" className="filters">
                 <input type="hidden" name="language" value={language}/>
@@ -101,13 +115,13 @@ export default function MainFeed({ filters, sources, story, failed, missingStory
                 <button type="submit">Áp dụng</button>
                 {(q || category) && <Link href={readerUrl({language, source})}>Xóa bộ lọc</Link>}
               </form>
-              <Link href="/cong-cu">Tạo ảnh bản tin</Link>
+              <Link href="/cong-cu" prefetch={false}>Tạo ảnh bản tin</Link>
             </div>
           </details>
         </div>
       </header>
       {story ?
-        <SwipeStory id={story.id} lang={language} previousUrl={previousUrl} nextUrl={nextUrl} onNavigate={url => router.push(url)}>
+        <SwipeStory id={story.id} lang={language} previousUrl={previousUrl} nextUrl={nextUrl} onNavigate={onNavigate}>
           <div className="visual">
             <StoryPhoto story={story} publisher={publisher}/>
           </div>

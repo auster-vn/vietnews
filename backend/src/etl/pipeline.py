@@ -2,11 +2,12 @@ import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from threading import Lock
+from functools import cached_property
 
 import httpx
 
 from backend.src.db.neon import NeonDBClient
-from backend.src.etl.classifier import calculate_hot_score
+from backend.src.etl.bronze import BronzeStore
 from backend.src.scraper.feeds import SOURCES, fetch_feed
 from backend.src.scraper.reader import read_publisher_page
 
@@ -18,6 +19,10 @@ _detail_lock = Lock()
 class ETLPipeline:
     def __init__(self):
         self.db_client = NeonDBClient()
+
+    @cached_property
+    def bronze(self):
+        return BronzeStore(self.db_client)
 
     def run(self, limit: int | None = None) -> int:
         """Scheduled runs ingest the full recent feed and drain outstanding article detail work."""
@@ -36,22 +41,23 @@ class ETLPipeline:
 
     def collect_feeds(self, limit=None):
         written = 0
+        self.bronze.prune()
         with (
             _feed_lock,
             httpx.Client(timeout=10, follow_redirects=True, headers={"User-Agent": "VietNews/1.0"}) as client,
             ThreadPoolExecutor(max_workers=4) as pool,
         ):
-            jobs = {pool.submit(fetch_feed, client, source, limit): source for source in SOURCES}
+            jobs = {pool.submit(fetch_feed, client, source): source for source in SOURCES}
             for job in as_completed(jobs):
                 source = jobs[job]
                 try:
-                    articles = job.result()
+                    raw = job.result()
                 except (httpx.HTTPError, ValueError, SyntaxError) as error:
                     logger.warning("Skipping feed %s: %s", source.id, error)
-                    continue
-                for article in articles:
-                    article["hot_score"] = calculate_hot_score(article)
-                written += self.db_client.insert_feed_articles(articles)
+                else:
+                    self.bronze.capture(source.id, "feed", source.feed_url, raw, limit)
+                # A publisher outage must not strand an earlier successful download.
+                written += self.bronze.promote(source)
         return written
 
     def _collect_details(self, client, source):
@@ -62,12 +68,15 @@ class ETLPipeline:
             detail = None
             due = datetime.now(timezone.utc) + timedelta(hours=1)
             try:
-                page = read_publisher_page(client, source, article["source_url"])
+                page = read_publisher_page(client, source, article["source_url"], archive=self.bronze,
+                                           due=article.get("reader_due_at"))
                 detail = {"intro": "", "image": "", "image_alt": "", "blocks": [], **(article.get("reader_detail") or {})}
                 detail.update({key: page[key] for key in ("intro", "blocks") if page[key]})
                 # A later partial page need not replace a previously verified article photo.
                 if page["image"] and (page["image_source"] == "article" or detail.get("image_source") != "article"):
                     detail.update({key: page[key] for key in ("image", "image_alt", "image_source")})
+                if page.get("page_input_id"):
+                    detail["page_input_id"] = page["page_input_id"]
                 detail.setdefault("image_source", "legacy" if detail["image"] else "none")
                 if detail.get("blocks"):
                     if not detail.get("intro"):

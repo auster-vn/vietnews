@@ -61,10 +61,19 @@ class JSONDBClient:
         for article in articles:
             existing = known.get(article["source_url"])
             if existing:
-                updates = {field: article[field] for field in ("title", "summary", "thumbnail_url")
+                stamp = article.get("feed_captured_at")
+                if stamp is not None and (existing.get("feed_captured_at") or 0) > stamp:
+                    continue
+                updates = {field: article[field] for field in ("title", "summary", "thumbnail_url", "category", "published_at")
                            if article.get(field) and existing.get(field) != article[field]}
                 if updates:
                     existing.update(updates, updated_at=now, reader_due_at=now)
+                    changed = True
+                if "hot_score" in article and existing.get("hot_score") != article["hot_score"]:
+                    existing["hot_score"] = article["hot_score"]
+                    changed = True
+                if stamp is not None:
+                    existing.update(feed_input_id=article["feed_input_id"], feed_captured_at=stamp)
                     changed = True
                 continue
             data.append({**article, "id": str(uuid.uuid4()), "created_at": now, "updated_at": now,
@@ -126,6 +135,8 @@ class JSONDBClient:
                 item["hot_score"] = article.get("hot_score", 0)
                 item["published_at"] = article["published_at"]
                 item["updated_at"] = now_str
+                if article.get("manual_input_id"):
+                    item["manual_input_id"] = article["manual_input_id"]
                 if "image_width" in article:
                     item["image_width"] = article.get("image_width")
                 if "image_height" in article:
@@ -136,6 +147,7 @@ class JSONDBClient:
         if not found:
             new_item = {
                 "id": article.get("id") or str(uuid.uuid4()),
+                "manual_input_id": article.get("manual_input_id"),
                 "source_url": article["source_url"],
                 "title": article["title"],
                 "summary": article["summary"],
@@ -175,7 +187,7 @@ class JSONDBClient:
                 pub_at = datetime.fromisoformat(pub_at_clean)
                 delta = now - pub_at
                 # Automatically hide articles older than 3 days
-                if delta.total_seconds() > 3 * 24 * 3600:
+                if not 0 <= delta.total_seconds() <= 3 * 24 * 3600 or not (item.get("title") or "").strip():
                     continue
             except (ValueError, TypeError, AttributeError):
                 continue
@@ -189,8 +201,12 @@ class JSONDBClient:
                 continue
             detail = row.pop("reader_detail", None) or {}
             row.pop("reader_due_at", None)
-            row.update(reader_intro=detail.get("intro"), reader_image=detail.get("image"),
-                       reader_image_alt=detail.get("image_alt"))
+            row.pop("manual_input_id", None)
+            row.pop("feed_input_id", None)
+            row.pop("feed_captured_at", None)
+            row.update(reader_intro=detail.get("intro") or row.get("summary") or None,
+                       reader_image=detail.get("image") or row.get("thumbnail_url") or row.get("rendered_image_url"),
+                       reader_image_alt=detail.get("image_alt") if detail.get("image") else None)
             filtered.append(row)
 
         def sort_key(row):
@@ -206,24 +222,11 @@ class JSONDBClient:
         return filtered[:limit]
 
     def get_banner_articles(self) -> List[Dict[str, Any]]:
-        data = self._read()
-        now = datetime.now(timezone.utc)
-        filtered = []
-        for item in data:
-            if not item.get("is_rendered", False):
-                continue
-            pub_at_str = item.get("published_at", "")
-            try:
-                pub_at_clean = pub_at_str.replace("Z", "+00:00")
-                pub_at = datetime.fromisoformat(pub_at_clean)
-                delta = now - pub_at
-                if delta.total_seconds() <= 24 * 3600:
-                    filtered.append(item)
-            except Exception:
-                filtered.append(item)
-                
-        filtered.sort(key=lambda x: (x.get("hot_score", 0), x.get("created_at", "")), reverse=True)
-        return filtered[:5]
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
+        rows = [row for row in self.get_articles(limit=None)
+                if row.get("is_rendered") and datetime.fromisoformat(row["published_at"]) >= cutoff]
+        rows.sort(key=lambda row: (row.get("hot_score", 0), row.get("created_at", "")), reverse=True)
+        return rows[:5]
 
     def get_article_by_id(self, id: str) -> Optional[Dict[str, Any]]:
         data = self._read()
@@ -280,27 +283,37 @@ class NeonDBClient:
             return 0
         if self.local_client:
             return self.local_client.insert_feed_articles(articles)
-        columns = ("source_url", "title", "summary", "category", "thumbnail_url",
-                   "hot_score", "published_at", "source", "language")
-        values = [tuple(article[key] for key in columns) for article in articles]
         conn = self._get_connection()
         try:
             with conn, conn.cursor() as cursor:
-                inserted = execute_values(cursor, f"""
-                    INSERT INTO articles ({", ".join(columns)}) VALUES %s
-                    ON CONFLICT (source_url) DO UPDATE
-                    SET title = EXCLUDED.title,
-                        summary = COALESCE(NULLIF(EXCLUDED.summary, ''), articles.summary),
-                        thumbnail_url = COALESCE(EXCLUDED.thumbnail_url, articles.thumbnail_url),
-                        updated_at = NOW(), reader_due_at = NOW()
-                    WHERE articles.title IS DISTINCT FROM EXCLUDED.title
-                       OR (EXCLUDED.summary <> '' AND articles.summary IS DISTINCT FROM EXCLUDED.summary)
-                       OR (EXCLUDED.thumbnail_url IS NOT NULL AND articles.thumbnail_url IS DISTINCT FROM EXCLUDED.thumbnail_url)
-                    RETURNING (xmax = 0) AS is_new
-                """, values, fetch=True)
-            return sum(is_new for (is_new,) in inserted)
+                return self.write_feed_rows(cursor, articles)
         finally:
             conn.close()
+
+    @staticmethod
+    def write_feed_rows(cursor, articles):
+        columns = ("source_url", "title", "summary", "category", "thumbnail_url", "hot_score",
+                   "published_at", "source", "language", "feed_input_id", "feed_captured_at")
+        values = [tuple(article.get(key) for key in columns) for article in articles]
+        changed = """(articles.title, articles.summary, articles.thumbnail_url, articles.category, articles.published_at)
+                    IS DISTINCT FROM (EXCLUDED.title, COALESCE(NULLIF(EXCLUDED.summary,''), articles.summary),
+                    COALESCE(EXCLUDED.thumbnail_url, articles.thumbnail_url), EXCLUDED.category, EXCLUDED.published_at)"""
+        rows = execute_values(cursor, f"""
+            INSERT INTO articles ({", ".join(columns)}) VALUES %s
+            ON CONFLICT (source_url) DO UPDATE SET title=EXCLUDED.title,
+                summary=COALESCE(NULLIF(EXCLUDED.summary,''), articles.summary),
+                thumbnail_url=COALESCE(EXCLUDED.thumbnail_url, articles.thumbnail_url),
+                category=EXCLUDED.category, published_at=EXCLUDED.published_at,
+                hot_score=EXCLUDED.hot_score,
+                feed_input_id=COALESCE(EXCLUDED.feed_input_id, articles.feed_input_id),
+                feed_captured_at=COALESCE(EXCLUDED.feed_captured_at, articles.feed_captured_at),
+                updated_at=CASE WHEN {changed} THEN NOW() ELSE articles.updated_at END,
+                reader_due_at=CASE WHEN {changed} THEN NOW() ELSE articles.reader_due_at END
+            WHERE articles.feed_captured_at IS NULL OR EXCLUDED.feed_captured_at IS NULL
+               OR EXCLUDED.feed_captured_at >= articles.feed_captured_at
+            RETURNING xmax = 0
+        """, values, fetch=True)
+        return sum(is_new for (is_new,) in rows)
 
     def pending_reader_articles(self, source):
         if self.local_client:
@@ -347,8 +360,8 @@ class NeonDBClient:
         cursor = conn.cursor()
         try:
             sql = """
-                INSERT INTO articles (source_url, title, summary, category, thumbnail_url, hot_score, published_at, updated_at, image_width, image_height)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, NOW(), %s, %s)
+                INSERT INTO articles (source_url, title, summary, category, thumbnail_url, hot_score, published_at, updated_at, image_width, image_height, manual_input_id)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, NOW(), %s, %s, %s)
                 ON CONFLICT (source_url) DO UPDATE SET
                     title = EXCLUDED.title,
                     summary = EXCLUDED.summary,
@@ -356,6 +369,7 @@ class NeonDBClient:
                     thumbnail_url = EXCLUDED.thumbnail_url,
                     hot_score = EXCLUDED.hot_score,
                     published_at = EXCLUDED.published_at,
+                    manual_input_id = COALESCE(EXCLUDED.manual_input_id, articles.manual_input_id),
                     image_width = COALESCE(EXCLUDED.image_width, articles.image_width),
                     image_height = COALESCE(EXCLUDED.image_height, articles.image_height),
                     updated_at = NOW()
@@ -369,7 +383,7 @@ class NeonDBClient:
                 article.get("hot_score", 0),
                 article["published_at"],
                 article.get("image_width"),
-                article.get("image_height")
+                article.get("image_height"), article.get("manual_input_id")
             ))
             conn.commit()
         finally:
@@ -435,8 +449,8 @@ class NeonDBClient:
                 
             sql = """
                 SELECT id, source_url, title, summary, category, thumbnail_url, hot_score, published_at, rendered_image_url, is_rendered, image_width, image_height, updated_at, source, language,
-                       reader_detail->>'intro', reader_detail->>'image', reader_detail->>'image_alt'
-                FROM articles
+                       reader_intro, reader_image, reader_image_alt
+                FROM gold.reader_cards
             """
             where = " WHERE " + " AND ".join(conditions)
             order = ("hot_score DESC, " if hot else "") + "published_at DESC, id DESC"
@@ -445,7 +459,7 @@ class NeonDBClient:
                 sql = f"""
                     WITH pages AS (
                         SELECT id, (ROW_NUMBER() OVER (ORDER BY {order}) - 1) / %s AS page
-                        FROM articles {where}
+                        FROM gold.reader_cards {where}
                     )
                 """ + sql + """
                     JOIN pages USING (id)
@@ -492,7 +506,7 @@ class NeonDBClient:
         try:
             sql = """
                 SELECT id, source_url, title, summary, category, thumbnail_url, hot_score, published_at, rendered_image_url, is_rendered, image_width, image_height, updated_at, source, language
-                FROM articles
+                FROM gold.reader_cards
                 WHERE is_rendered = TRUE AND published_at >= NOW() - INTERVAL '24 hours'
                 ORDER BY hot_score DESC, created_at DESC
                 LIMIT 5

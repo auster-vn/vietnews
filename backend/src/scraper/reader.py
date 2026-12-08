@@ -99,7 +99,23 @@ def _cached_detail(source_id: str, url: str, window: int) -> dict:
         return read_publisher_page(client, source, url)
 
 
-def read_publisher_page(client, source, url):
+def read_publisher_page(client, source, url, *, archive=None, due=None):
+    try:
+        resolved, raw = download_page(client, source, url)
+    except (httpx.HTTPError, ValueError):
+        cached = archive.recover_page(source.id, url, due) if archive else None
+        if not cached:
+            raise
+        input_id, resolved, raw = cached
+    else:
+        input_id = archive.capture(source.id, "page", url, raw, resolved_url=resolved) if archive else None
+    detail = article_detail(raw, source.id, resolved)
+    if input_id:
+        detail["page_input_id"] = input_id
+    return detail
+
+
+def download_page(client, source, url):
     for _ in range(3):
         if not canonical_link(url, source):
             raise ValueError("Invalid publisher address")
@@ -118,5 +134,5 @@ def read_publisher_page(client, source, url):
                 data.extend(chunk)
                 if len(data) > 4_000_000:
                     raise ValueError("Article page exceeds size limit")
-            return article_detail(bytes(data), source.id, url)
+            return url, bytes(data)
     raise ValueError("Too many publisher redirects")

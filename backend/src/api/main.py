@@ -21,6 +21,7 @@ from backend.src.scraper.vietnamplus import VietnamPlusScraper
 from backend.src.etl.cleaner import clean_summary
 from backend.src.etl.classifier import calculate_hot_score
 from backend.src.etl.pipeline import ETLPipeline
+from backend.src.etl.bronze import BronzeStore
 
 db_client = NeonDBClient()
 
@@ -61,6 +62,11 @@ async def health_check():
     Simple health check endpoint used to keep the Render service awake.
     """
     return {"status": "ok"}
+
+@app.get("/api/pipeline/status")
+def pipeline_status():
+    return BronzeStore(db_client).status()
+
 
 @app.get("/api/sources")
 def get_sources():
@@ -164,6 +170,7 @@ def crawl_now(request: CrawlRequest):
             raise HTTPException(status_code=404, detail="Article page not found or unreachable.")
             
         # 3. Parse elements using VietnamPlusScraper
+        page_input = BronzeStore(db_client).capture("vietnamplus", "manual", url, response.content)
         scraper = VietnamPlusScraper()
         article_data = scraper.parse_article(url, response.text)
         if not article_data["title"]:
@@ -172,6 +179,7 @@ def crawl_now(request: CrawlRequest):
         # 4. Clean summary and calculate score
         article_data["summary"] = clean_summary(article_data.get("summary", ""))
         article_data["hot_score"] = calculate_hot_score(article_data)
+        article_data["manual_input_id"] = page_input
         
         # 5. Insert article metadata into Neon database
         db_client.upsert_article(article_data)

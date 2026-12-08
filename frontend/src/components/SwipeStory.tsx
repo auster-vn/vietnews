@@ -5,7 +5,7 @@ interface Props {
   onNavigate: (url: string) => void;
 }
 interface Drag {
-  finger: number; x: number; y: number; time: number; width: number; horizontal: boolean; animate: boolean;
+  finger: number; x: number; y: number; time: number; width: number; horizontal: boolean; animate: boolean; pose: string;
 }
 
 const allowsMotion = () => !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -14,6 +14,8 @@ export default function SwipeStory({ id, lang, previousUrl, nextUrl, children, o
   const canNavigate = Boolean(previousUrl || nextUrl);
   const card = useRef<HTMLElement>(null);
   const drag = useRef<Drag | null>(null);
+  const frame = useRef<number | null>(null);
+  const leaving = useRef<Animation | null>(null);
   const arrival = useRef<{ id: string | null; offset: number } | null>(null);
 
   useLayoutEffect(() => {
@@ -26,9 +28,17 @@ export default function SwipeStory({ id, lang, previousUrl, nextUrl, children, o
         { transform: "none", opacity: 1 },
       ], { duration: 170, easing: "ease-out" });
     }
+    return () => {
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+      frame.current = null;
+      leaving.current?.cancel();
+      leaving.current = null;
+    };
   }, [id]);
 
   function reset() {
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
+    frame.current = null;
     drag.current = null;
     if (card.current) {
       delete card.current.dataset.dragging;
@@ -39,12 +49,12 @@ export default function SwipeStory({ id, lang, previousUrl, nextUrl, children, o
   function start(event: TouchEvent<HTMLElement>) {
     reset();
     const finger = event.touches[0];
-    if (!canNavigate || event.touches.length !== 1 || (window.visualViewport?.scale ?? 1) > 1 ||
+    if (leaving.current || !canNavigate || event.touches.length !== 1 || (window.visualViewport?.scale ?? 1) > 1 ||
         finger.clientX < 24 || finger.clientX > window.innerWidth - 24 ||
         (event.target instanceof Element && event.target.closest("a, button, input, select, textarea, [contenteditable]")) ||
         window.getSelection()?.isCollapsed === false) return;
     drag.current = { finger: finger.identifier, x: finger.clientX, y: finger.clientY,
-      width: event.currentTarget.clientWidth, time: event.timeStamp, horizontal: false, animate: allowsMotion() };
+      width: event.currentTarget.clientWidth, time: event.timeStamp, horizontal: false, animate: allowsMotion(), pose: "none" };
   }
 
   function move(event: TouchEvent<HTMLElement>) {
@@ -64,14 +74,21 @@ export default function SwipeStory({ id, lang, previousUrl, nextUrl, children, o
     if (!d.animate) return;
     const available = dx < 0 ? nextUrl : previousUrl;
     const shift = Math.sign(dx) * Math.min(Math.abs(dx) * (available ? 0.55 : 0.12), d.width * 0.28);
-    event.currentTarget.dataset.dragging = "true";
-    event.currentTarget.style.transform = `translateX(${shift}px) rotate(${shift / d.width * 6}deg)`;
+    d.pose = `translate3d(${shift}px,0,0) rotate(${shift / d.width * 5}deg)`;
+    if (frame.current === null) {
+      frame.current = requestAnimationFrame(() => {
+        frame.current = null;
+        if (card.current && drag.current === d) {
+          card.current.dataset.dragging = "true";
+          card.current.style.transform = d.pose;
+        }
+      });
+    }
   }
 
   function end(event: TouchEvent<HTMLElement>) {
     const d = drag.current;
     const finger = event.changedTouches[0];
-    const pose = event.currentTarget.style.transform || "none";
     reset();
     if (!d || !finger || finger.identifier !== d.finger || event.touches.length ||
         window.getSelection()?.isCollapsed === false) return;
@@ -81,16 +98,18 @@ export default function SwipeStory({ id, lang, previousUrl, nextUrl, children, o
     if (distance < Math.abs(dy) * 1.4 || (!flick && distance < Math.min(100, Math.max(54, d.width * 0.2)))) return;
     const url = dx < 0 ? nextUrl : previousUrl;
     if (url) {
-      // Start the route immediately. Slow connections can still display the current story.
-      if (d.animate) {
-        const exit = Math.sign(dx) * Math.min(d.width * 0.4, 220);
-        event.currentTarget.animate([
-          { transform: pose },
-          { transform: `translateX(${exit}px) rotate(${Math.sign(dx) * 3}deg)`, opacity: 0.5 },
-        ], { duration: 150, easing: "ease-out" });
-      }
-      arrival.current = { id: new URL(url, window.location.origin).searchParams.get("story"), offset: dx < 0 ? 42 : -42 };
-      onNavigate(url);
+      const navigate = () => {
+        arrival.current = { id: new URL(url, window.location.origin).searchParams.get("story"), offset: dx < 0 ? 48 : -48 };
+        onNavigate(url);
+      };
+      if (!d.animate) { navigate(); return; }
+      const exit = Math.sign(dx) * Math.min(d.width * 0.6, 300);
+      const animation = event.currentTarget.animate([
+        { transform: d.pose, opacity: 1 },
+        { transform: `translate3d(${exit}px,0,0) rotate(${Math.sign(dx) * 4}deg)`, opacity: 0.1 },
+      ], { duration: 115, easing: "ease-in", fill: "forwards" });
+      leaving.current = animation;
+      animation.onfinish = navigate;
     }
   }
 

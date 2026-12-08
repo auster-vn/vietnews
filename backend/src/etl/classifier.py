@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import Dict, Any
 
-def calculate_hot_score(article: Dict[str, Any]) -> int:
+def calculate_hot_score(article: Dict[str, Any], *, now: datetime | None = None) -> int:
     """
     Calculates the hot_score (0-100) for a given article.
     Scoring rules:
@@ -24,10 +24,8 @@ def calculate_hot_score(article: Dict[str, Any]) -> int:
     freshness_points = 0
     if pub_dt:
         # Resolve aware/naive timezone differences
-        if pub_dt.tzinfo is not None:
+        if now is None:
             now = datetime.now(pub_dt.tzinfo)
-        else:
-            now = datetime.now()
             
         diff = now - pub_dt
         diff_hours = diff.total_seconds() / 3600.0

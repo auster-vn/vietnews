@@ -43,6 +43,7 @@ def mock_thread(mocker):
 @pytest.fixture
 def mock_db(mocker):
     db_mock = MagicMock()
+    mocker.patch("backend.src.api.main.BronzeStore")
     mocker.patch("backend.src.api.main.db_client", db_mock)
     return db_mock
 

@@ -1,6 +1,7 @@
 import os
 import psycopg2
 import sys
+from pathlib import Path
 from dotenv import load_dotenv
 
 # Load environment variables from .env file
@@ -45,7 +46,10 @@ def run_migrations():
         # Before multiple feeds, all articles came from the Vietnamese VietnamPlus site.
         cursor.execute("ALTER TABLE articles ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'vietnamplus';")
         cursor.execute("ALTER TABLE articles ADD COLUMN IF NOT EXISTS language TEXT NOT NULL DEFAULT 'vi';")
-        cursor.execute("ALTER TABLE articles ALTER COLUMN source_url TYPE TEXT, ALTER COLUMN title TYPE TEXT, ALTER COLUMN summary TYPE TEXT, ALTER COLUMN thumbnail_url TYPE TEXT;")
+        for column in ("source_url", "title", "summary", "thumbnail_url"):
+            cursor.execute("SELECT data_type FROM information_schema.columns WHERE table_schema='public' AND table_name='articles' AND column_name=%s", (column,))
+            if cursor.fetchone()[0] != "text":
+                cursor.execute(f"ALTER TABLE articles ALTER COLUMN {column} TYPE TEXT")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_articles_edition_time ON articles(language, published_at DESC, id DESC);")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_articles_source_time ON articles(source, published_at DESC, id DESC);")
 
@@ -57,6 +61,7 @@ def run_migrations():
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_articles_hot_score ON articles(hot_score DESC);")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_articles_created_at ON articles(created_at DESC);")
         
+        cursor.execute(Path(__file__).with_name("medallion.sql").read_text())
         conn.commit()
         cursor.close()
         conn.close()
