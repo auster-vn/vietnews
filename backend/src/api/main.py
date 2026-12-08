@@ -5,7 +5,6 @@ from typing import Literal, Optional
 from uuid import UUID
 from urllib.parse import urlsplit
 import os
-import subprocess
 import httpx
 from pydantic import BaseModel
 from contextlib import asynccontextmanager
@@ -15,7 +14,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from backend.src.db.neon import NeonDBClient
-from backend.src.api.scheduler import start_scheduler, shutdown_scheduler, run_crawl_and_render
+from backend.src.api.scheduler import start_scheduler, shutdown_scheduler, run_crawl_and_render, render_articles
 from backend.src.scraper.feeds import SOURCES
 from backend.src.scraper.reader import fetch_detail
 from backend.src.scraper.vietnamplus import VietnamPlusScraper
@@ -82,6 +81,8 @@ def get_reader_detail(article_id: UUID):
     article = db_client.get_article_by_id(str(article_id))
     if not article:
         raise HTTPException(status_code=404, detail="Article not found")
+    if article.get("reader_detail"):
+        return article["reader_detail"]
     try:
         return fetch_detail(article)
     except (httpx.HTTPError, ValueError):
@@ -181,22 +182,8 @@ def crawl_now(request: CrawlRequest):
             
         article_id = article["id"]
         
-        # 6. Execute TS renderer subprocess for this specific UUID synchronously
-        base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-        run_js_path = os.path.join(base_dir, "renderer", "dist", "run.js")
-        
-        if os.path.exists(run_js_path):
-            result = subprocess.run(
-                ["node", run_js_path, "--id", article_id],
-                cwd=base_dir,
-                capture_output=True,
-                text=True
-            )
-            if result.returncode != 0:
-                print(f"Error rendering single article {article_id}: {result.stderr}")
-        else:
-            print(f"Renderer run script not found at: {run_js_path}")
-            
+        render_articles(article_id)
+
         # 7. Fetch the final updated article
         updated_article = db_client.get_article_by_url(url)
         if not updated_article:
@@ -209,52 +196,19 @@ def crawl_now(request: CrawlRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-def run_batch_render_subprocess(run_js_path: str, base_dir: str):
-    try:
-        result = subprocess.run(
-            ["node", run_js_path],
-            cwd=base_dir,
-            capture_output=True,
-            text=True
-        )
-        if result.returncode != 0:
-            print(f"Error executing background batch rendering: {result.stderr}")
-        else:
-            print(f"Background batch rendering finished: {result.stdout.strip()}")
-    except Exception as e:
-        print(f"Failed to execute background batch rendering subprocess: {e}")
+def collect_details_and_render(pipeline):
+    pipeline.collect_details()
+    render_articles()
+
 
 @app.post("/api/articles/crawl-hot-now")
 def crawl_hot_now():
-    """
-    Triggers an immediate scan of VietnamPlus homepage, runs ETL/NLP classification,
-    schedules background TS rendering for newly found hot articles, and returns the updated article feed.
-    """
-    try:
-        # 1. Run the ETL pipeline to pull the latest 20 articles from the homepage
-        pipeline = ETLPipeline()
-        pipeline.run(limit=20)
-        
-        # 2. Schedule background TS rendering subprocess for any unrendered hot articles
-        base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-        run_js_path = os.path.join(base_dir, "renderer", "dist", "run.js")
-        
-        if os.path.exists(run_js_path):
-            thread = threading.Thread(
-                target=run_batch_render_subprocess,
-                args=(run_js_path, base_dir),
-                daemon=True
-            )
-            thread.start()
-        else:
-            print(f"Renderer run script not found at: {run_js_path}")
-            
-        # 3. Retrieve the updated list of articles to update the feed immediately
-        articles = db_client.get_articles(hot=False, category=None, limit=50)
-        return articles
-        
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    """Refresh publisher feeds, finish article details in the background and return the feed."""
+    pipeline = ETLPipeline()
+    pipeline.collect_feeds()
+    threading.Thread(target=collect_details_and_render, args=(pipeline,), daemon=True).start()
+    return db_client.get_articles(hot=False, category=None, limit=50)
+
 
 @app.post("/api/articles/cleanup")
 async def cleanup_old_articles(days: int = Query(3, ge=1)):

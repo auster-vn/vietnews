@@ -1,5 +1,4 @@
 """Read the public article selected by a reader, using publisher-specific body markup."""
-import logging
 from functools import lru_cache
 from time import monotonic
 import unicodedata
@@ -64,28 +63,28 @@ def _cached_detail(source_id: str, url: str, window: int) -> dict:
     source = next((s for s in SOURCES if s.id == source_id), None)
     if not source:
         raise ValueError("Unknown publisher")
-    # Stored article addresses and redirects must both belong to the same publisher.
     with httpx.Client(timeout=8, headers={"User-Agent": "VietNews/1.0"}) as client:
-        for _ in range(3):
-            if not canonical_link(url, source):
-                raise ValueError("Invalid publisher address")
-            with client.stream("GET", url) as response:
-                if response.is_redirect:
-                    url = urljoin(url, response.headers["location"])
-                    continue
-                response.raise_for_status()
-                if "html" not in response.headers.get("content-type", "").lower():
-                    raise ValueError("Expected an article page")
-                data = bytearray()
-                for chunk in response.iter_bytes():
-                    data.extend(chunk)
-                    if len(data) > 4_000_000:
-                        raise ValueError("Article page exceeds size limit")
-                return article_detail(bytes(data), source.id, url)
-    raise ValueError("Too many publisher redirects")
+        return read_publisher_page(client, source, url)
 
-def warm_detail(article: dict) -> None:
-    try:
-        fetch_detail(article)
-    except (httpx.HTTPError, ValueError) as error:
-        logging.getLogger(__name__).info("Publisher detail unavailable for %s: %s", article["source"], type(error).__name__)
+
+def read_publisher_page(client, source, url):
+    for _ in range(3):
+        if not canonical_link(url, source):
+            raise ValueError("Invalid publisher address")
+        with client.stream("GET", url, follow_redirects=False) as response:
+            if response.is_redirect:
+                location = response.headers.get("location")
+                if not location:
+                    raise ValueError("Publisher redirect is missing a location")
+                url = urljoin(url, location)
+                continue
+            response.raise_for_status()
+            if "html" not in response.headers.get("content-type", "").lower():
+                raise ValueError("Expected an article page")
+            data = bytearray()
+            for chunk in response.iter_bytes():
+                data.extend(chunk)
+                if len(data) > 4_000_000:
+                    raise ValueError("Article page exceeds size limit")
+            return article_detail(bytes(data), source.id, url)
+    raise ValueError("Too many publisher redirects")

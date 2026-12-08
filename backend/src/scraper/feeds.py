@@ -65,7 +65,7 @@ def publication_time(raw: str, language: str) -> datetime:
     return date.astimezone(timezone.utc)
 
 
-def parse_feed(xml: bytes, source: Source, limit: int, now: datetime) -> list[dict]:
+def parse_feed(xml: bytes, source: Source, limit: int | None, now: datetime) -> list[dict]:
     root = ElementTree.fromstring(xml)
     articles = {}
     for item in root.iterfind(".//{*}item"):
@@ -93,7 +93,7 @@ def parse_feed(xml: bytes, source: Source, limit: int, now: datetime) -> list[di
     return sorted(articles.values(), key=lambda article: article["published_at"], reverse=True)[:limit]
 
 
-def fetch_feed(client: httpx.Client, source: Source, limit: int) -> list[dict]:
+def fetch_feed(client: httpx.Client, source: Source, limit: int | None) -> list[dict]:
     response = client.get(source.feed_url)
     response.raise_for_status()
     return parse_feed(response.content, source, limit, datetime.now(timezone.utc))

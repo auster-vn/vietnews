@@ -71,7 +71,7 @@ def test_run_retries_and_isolates_failed_publisher(mocker, tmp_path):
                  "published_at": datetime.now(timezone.utc).isoformat(), "thumbnail_url": None}]
     mocker.patch("backend.src.etl.pipeline.fetch_feed", side_effect=fetch)
     mocker.patch("backend.src.etl.pipeline.httpx.Client")
-    mocker.patch("backend.src.etl.pipeline.warm_detail")
+    mocker.patch("backend.src.etl.pipeline.read_publisher_page", return_value={"intro": "Intro", "blocks": [{"kind": "paragraph", "text": "Content"}], "image": "https://example.com/photo.jpg", "image_alt": ""})
     assert pipeline.run() == 4
     assert pipeline.run() == 0
     assert [row["source"] for row in client.get_articles(language="en")] == ["dw"]
