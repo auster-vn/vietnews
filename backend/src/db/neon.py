@@ -164,7 +164,7 @@ class JSONDBClient:
         return filtered[:limit]
 
     def get_articles(self, hot: bool = False, category: str = None, limit: int = 20,
-                     language: str = None, source: str = None) -> List[Dict[str, Any]]:
+                     language: str = None, source: str = None, around: str = None) -> List[Dict[str, Any]]:
         data = self._read()
         now = datetime.now(timezone.utc)
         filtered = []
@@ -197,6 +197,12 @@ class JSONDBClient:
             date = datetime.fromisoformat(row["published_at"])
             return (row.get("hot_score", 0) if hot else 0, date.timestamp(), row["id"])
         filtered.sort(key=sort_key, reverse=True)
+        if around:
+            index = next((i for i, row in enumerate(filtered) if row["id"] == around), None)
+            if index is None:
+                return []
+            start = index // limit * limit
+            return filtered[start:start + limit]
         return filtered[:limit]
 
     def get_banner_articles(self) -> List[Dict[str, Any]]:
@@ -406,9 +412,9 @@ class NeonDBClient:
             conn.close()
 
     def get_articles(self, hot: bool = False, category: str = None, limit: int = 20,
-                     language: str = None, source: str = None) -> List[Dict[str, Any]]:
+                     language: str = None, source: str = None, around: str = None) -> List[Dict[str, Any]]:
         if self.local_client:
-            return self.local_client.get_articles(hot=hot, category=category, limit=limit, language=language, source=source)
+            return self.local_client.get_articles(hot=hot, category=category, limit=limit, language=language, source=source, around=around)
             
         conn = self._get_connection()
         cursor = conn.cursor()
@@ -432,10 +438,23 @@ class NeonDBClient:
                        reader_detail->>'intro', reader_detail->>'image', reader_detail->>'image_alt'
                 FROM articles
             """
-            if conditions:
-                sql += " WHERE " + " AND ".join(conditions)
-            order = "hot_score DESC, " if hot else ""
-            sql += f" ORDER BY {order}published_at DESC, id DESC LIMIT %s"
+            where = " WHERE " + " AND ".join(conditions)
+            order = ("hot_score DESC, " if hot else "") + "published_at DESC, id DESC"
+            if around:
+                # A shared link opens its chronological page within the same edition.
+                sql = f"""
+                    WITH pages AS (
+                        SELECT id, (ROW_NUMBER() OVER (ORDER BY {order}) - 1) / %s AS page
+                        FROM articles {where}
+                    )
+                """ + sql + """
+                    JOIN pages USING (id)
+                    WHERE page = (SELECT page FROM pages WHERE id = %s::uuid)
+                """
+                params = [limit, *params, around]
+            else:
+                sql += where
+            sql += f" ORDER BY {order} LIMIT %s"
             params.append(limit)
             
             cursor.execute(sql, tuple(params))

@@ -32,11 +32,11 @@ function StoryPhoto({ story, publisher }: { story: Story; publisher: string }) {
 }
 
 interface Props {
-  filters: Filters; sources: NewsSource[]; story: Story | null; failed: boolean;
+  filters: Filters; sources: NewsSource[]; story: Story | null; failed: boolean; missingStory?: boolean;
   position: number; count: number; previousUrl: string | null; nextUrl: string | null; availableCategories: string[];
 }
 
-export default function MainFeed({ filters, sources, story, failed, position, count,
+export default function MainFeed({ filters, sources, story, failed, missingStory, position, count,
   previousUrl, nextUrl, availableCategories }: Props) {
   const {language, source, q, category} = filters;
   const publishers = sources.filter(item => item.language === language);
@@ -120,7 +120,7 @@ export default function MainFeed({ filters, sources, story, failed, position, co
             : <button disabled aria-label="Tin tiếp theo">Tin tiếp <ArrowRight size={18}/></button>}
         </nav>
       </> : <div className="empty" role="status">
-        <h1>{failed ? "Chưa tải được bản tin" : q || category ? "Không tìm thấy tin phù hợp" : "Chưa có tin mới"}</h1>
+        <h1>{failed ? "Chưa tải được bản tin" : missingStory ? "Bản tin này không còn trong kênh" : q || category ? "Không tìm thấy tin phù hợp" : "Chưa có tin mới"}</h1>
         <a href={readerUrl({language, source: failed ? source : ""})}>{failed ? "Thử tải lại" : "Xem tất cả tin trong kênh"}</a>
       </div>}
     </main>

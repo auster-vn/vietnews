@@ -69,11 +69,12 @@ def get_sources():
 
 @app.get("/api/articles")
 def get_articles(hot: bool = False, category: str = None, limit: int = Query(20, ge=1, le=100),
-                 language: Literal["vi", "en"] | None = None, source: str | None = None):
+                 language: Literal["vi", "en"] | None = None, source: str | None = None, around: UUID | None = None):
     """Apply edition and publisher filters before taking the newest articles."""
     if source and not any(s.id == source and language in (None, s.language) for s in SOURCES):
         raise HTTPException(status_code=422, detail="Unknown source for this edition")
-    return db_client.get_articles(hot=hot, category=category, limit=limit, language=language, source=source)
+    options = {"around": str(around)} if around else {}
+    return db_client.get_articles(hot=hot, category=category, limit=limit, language=language, source=source, **options)
 
 
 @app.get("/api/articles/{article_id}/reader")
