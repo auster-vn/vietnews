@@ -131,53 +131,28 @@ describe('Frontend Components Tests', () => {
     );
   });
 
-  it('should render MainFeed with initial articles and refresh button', () => {
-    render(<MainFeed initialArticles={mockArticles} initialBannerArticles={mockArticles} />);
-    expect(screen.getByText('Cập nhật tin mới')).toBeDefined();
-    expect(screen.getAllByText('Featured Hot Article Title')[0]).toBeDefined();
+  const sources = [
+    { id: 'vietnamplus', name: 'VietnamPlus', language: 'vi' as const },
+    { id: 'bbc', name: 'BBC News', language: 'en' as const },
+    { id: 'dw', name: 'DW', language: 'en' as const },
+  ];
+  const english = mockArticles.map((item, i) => ({
+    ...item, language: 'en' as const, source: i === 0 ? 'bbc' : 'dw',
+  }));
+
+  it('shows only the selected edition and publisher, with a direct link to the original', () => {
+    render(<MainFeed language="en" source="bbc" sources={sources} articles={english} failed={false}/>);
+    expect(screen.getByRole('link', { name: english[0].title }).getAttribute('href')).toBe(english[0].source_url);
+    expect(screen.queryByText(english[1].title)).toBeNull();
+    expect(screen.queryByRole('option', { name: 'VietnamPlus' })).toBeNull();
+    expect(screen.getByRole('link', { name: /Báo Việt/ }).getAttribute('href')).toBe('/?language=vi');
   });
 
-  it('should trigger crawl-hot-now fetch call and update articles on success', async () => {
-    const mockUpdatedArticles = [
-      {
-        id: 'new-1',
-        source_url: 'https://vietnamplus.vn/art-new',
-        title: 'New Hot Crawled Article',
-        summary: 'New summary.',
-        category: 'kinh-te',
-        thumbnail_url: 'https://img.vietnamplus.vn/art-new.jpg',
-        rendered_image_url: 'https://res.cloudinary.com/demo/image/upload/v1/vietnews/new.png',
-        hot_score: 99,
-        is_rendered: true,
-        published_at: '2026-06-24T00:10:00+07:00'
-      },
-      ...mockArticles
-    ];
-
-    const mockFetch = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => mockUpdatedArticles
-    });
-    global.fetch = mockFetch;
-
-    render(<MainFeed initialArticles={mockArticles} initialBannerArticles={mockArticles} />);
-    const refreshButton = screen.getByText('Cập nhật tin mới');
-
-    fireEvent.click(refreshButton);
-
-    // Should show loading overlay/status
-    expect(screen.getByText(/Đang đồng bộ tin tức nóng.../i)).toBeDefined();
-
-    // Wait for success and verify feed has the new article title
-    await waitFor(() => {
-      expect(screen.getAllByText('New Hot Crawled Article')[0]).toBeDefined();
-    });
-
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining('/api/articles/crawl-hot-now'),
-      expect.objectContaining({
-        method: 'POST'
-      })
-    );
+  it('filters the visible stories without starting a crawl', () => {
+    render(<MainFeed language="en" source="" sources={sources} articles={english} failed={false}/>);
+    fireEvent.click(screen.getByRole('button', {name: 'Tìm và lọc tin'}));
+    fireEvent.change(screen.getByRole('searchbox'), {target: {value: 'second'}});
+    expect(screen.queryByText(english[0].title)).toBeNull();
+    expect(screen.getByText(english[1].title)).toBeDefined();
   });
 });

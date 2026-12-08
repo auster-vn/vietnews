@@ -1,33 +1,14 @@
 import type { Metadata } from "next";
-import { Inter, Lora } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 
-const inter = Inter({
-  subsets: ["latin", "vietnamese"],
-  variable: "--font-inter",
-});
-
-const lora = Lora({
-  subsets: ["latin", "vietnamese"],
-  variable: "--font-lora",
-  weight: ["400", "500", "600", "700"],
-});
+const geist = localFont({ src: "./fonts/GeistVF.woff", variable: "--font-geist", display: "swap" });
 
 export const metadata: Metadata = {
-  title: "VietNews — Bản tin Việt tự động, render thành ảnh",
-  description: "Mỗi tin hot, một tấm ảnh — tự động, đẹp, không quảng cáo. Nguồn tin chính thống cập nhật liên tục.",
+  title: "VietNews • Đọc nhanh",
+  description: "Lướt tin mới từ báo Việt Nam và đọc tin thế giới bằng tiếng Anh theo nguồn bạn chọn.",
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
-  return (
-    <html lang="vi">
-      <body className={`${inter.variable} ${lora.variable} antialiased bg-slate-950`}>
-        {children}
-      </body>
-    </html>
-  );
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  return <html lang="vi"><body className={geist.variable}>{children}</body></html>;
 }
