@@ -3,12 +3,31 @@ export interface NewsSource { id: string; name: string; language: Edition }
 export interface Story {
   id: string; title: string; summary: string; source_url: string; published_at: string;
   thumbnail_url?: string | null; rendered_image_url?: string | null;
+  reader_intro?: string | null; reader_image?: string | null; reader_image_alt?: string | null;
   source: string; language: Edition; category: string;
 }
-export interface Detail {
-  intro: string; image: string; image_alt: string;
-  blocks: {kind: "heading" | "paragraph"; text: string}[];
+/** Prefer whole sentences from the publisher's lead. Leave the full copy in storage. */
+export function storyBrief(story: Story): string {
+  const limit = 208;
+  const candidates = [story.reader_intro, story.summary].map(value => (value || "").normalize("NFC").trim())
+    .filter(value => value && value !== story.title.normalize("NFC"));
+  const segmenter = new Intl.Segmenter(story.language, {granularity: "sentence"});
+  for (const text of candidates) {
+    if (text.length <= limit) return text;
+    let brief = "";
+    for (const {segment} of segmenter.segment(text)) {
+      const next = (brief + " " + segment.trim()).trim();
+      if (next.length > limit) break;
+      brief = next;
+    }
+    if (brief) return brief;
+  }
+  const lead = candidates[0];
+  if (!lead) return "";
+  const words = lead.slice(0, limit - 1).replace(/\s+\S*$/, "").trimEnd();
+  return (words || lead.slice(0, limit - 1)) + "…";
 }
+
 export interface Filters { language: Edition; source: string; q: string; category: string }
 export const categories: Record<string, string> = {
   "chinh-tri": "Chính trị", "kinh-te": "Kinh tế", "the-gioi": "Thế giới",

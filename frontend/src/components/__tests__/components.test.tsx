@@ -5,7 +5,7 @@ import Banner, { Article } from '../Banner';
 import NewsFeed from '../NewsFeed';
 import CrawlForm from '../CrawlForm';
 import MainFeed from '../MainFeed';
-import {selectStory, type Filters} from '../../lib/reader';
+import {selectStory, storyBrief, type Filters} from '../../lib/reader';
 
 const mockArticles: Article[] = [
   {
@@ -142,18 +142,28 @@ describe('Frontend Components Tests', () => {
   }));
 
   const filters: Filters = {language: 'en', source: '', category: '', q: ''};
-  const detail = {intro: "Complete introduction", image: "https://cdn.example.test/cover.jpg", image_alt: "",
-    blocks: [{kind: "paragraph" as const, text: "A detail at the end of the story."}]};
+  const prepared = english.map(story => ({...story, reader_intro: "Complete introduction", reader_image: "https://cdn.example.test/cover.jpg"}));
 
-  it('renders one complete article and its photo on first paint', () => {
-    render(<MainFeed filters={filters} sources={sources} {...selectStory(english, filters)} detail={detail} failed={false}/>);
+  it('renders the prepared briefing with a photo and an explicit link to the full story', () => {
+    render(<MainFeed filters={filters} sources={sources} {...selectStory(prepared, filters)} failed={false}/>);
     expect(screen.getAllByRole('article')).toHaveLength(1);
     expect(screen.getByRole('heading', {name: english[0].title})).toBeDefined();
-    expect(screen.getByRole('img').getAttribute('src')).toBe(detail.image);
-    expect(screen.getByText(detail.blocks[0].text)).toBeDefined();
+    expect(screen.getByRole('img').getAttribute('src')).toBe(prepared[0].reader_image);
+    expect(screen.getByText(prepared[0].reader_intro)).toBeDefined();
+    expect(screen.getByRole('link', {name: 'Đọc chi tiết'}).getAttribute('href')).toBe(english[0].source_url);
     expect(screen.queryByText(english[1].title)).toBeNull();
     expect(screen.getByRole('button', {name: 'Tin trước'}).hasAttribute('disabled')).toBe(true);
     expect(screen.getAllByRole('link', {name: 'Tin tiếp theo'})[0].getAttribute('href')).toContain('story=2');
+  });
+
+  it('keeps complete sentences in the briefing and avoids repeating the headline', () => {
+    const lead = 'Officials reopened the bridge this morning.';
+    const longSentence = 'The announcement also covers ' + 'local districts and schools '.repeat(12) + '.';
+    expect(storyBrief({...english[0], reader_intro: lead + ' ' + longSentence})).toBe(lead);
+    expect(storyBrief({...english[0], reader_intro: english[0].title, summary: lead})).toBe(lead);
+    const clipped = storyBrief({...english[0], reader_intro: longSentence, summary: ''});
+    expect(clipped.length).toBeLessThanOrEqual(208);
+    expect(longSentence.startsWith(clipped.slice(0, -1) + ' ')).toBe(true);
   });
 
   it('keeps navigation within the selected source, search and category', () => {
@@ -165,7 +175,7 @@ describe('Frontend Components Tests', () => {
   });
 
   it('falls back to the feed photo and complete stored text when the publisher is unavailable', () => {
-    render(<MainFeed filters={filters} sources={sources} {...selectStory(english, filters)} detail={null} failed={false}/>);
+    render(<MainFeed filters={filters} sources={sources} {...selectStory(english, filters)} failed={false}/>);
     expect(screen.getByText(english[0].summary)).toBeDefined();
     const image = screen.getByRole('img');
     expect(new URL(image.getAttribute('src')!, 'http://localhost').searchParams.get('url')).toBe(english[0].thumbnail_url);

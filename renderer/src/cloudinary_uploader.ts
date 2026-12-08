@@ -5,6 +5,16 @@ import { generatePng } from './satori_render';
 import * as fs from 'fs';
 import * as path from 'path';
 
+function saveLocalArticles(file: string, articles: object[]) {
+  const temporary = file + "." + process.pid + ".tmp";
+  try {
+    fs.writeFileSync(temporary, JSON.stringify(articles), "utf-8");
+    fs.renameSync(temporary, file);
+  } finally {
+    fs.rmSync(temporary, {force: true});
+  }
+}
+
 dotenv.config();
 
 // Configure Cloudinary from environment variables
@@ -99,7 +109,7 @@ export async function processUnrenderedArticles(limit: number = 5): Promise<numb
     }
     
     if (processedCount > 0) {
-      fs.writeFileSync(jsonPath, JSON.stringify(data, null, 2), 'utf-8');
+      saveLocalArticles(jsonPath, data);
     }
     
     return processedCount;
@@ -210,7 +220,7 @@ export async function renderSingleArticle(id: string): Promise<boolean> {
     row.image_height = height;
     row.updated_at = new Date().toISOString();
     
-    fs.writeFileSync(jsonPath, JSON.stringify(data, null, 2), 'utf-8');
+    saveLocalArticles(jsonPath, data);
     return true;
   }
 

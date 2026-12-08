@@ -25,7 +25,7 @@ def mock_thread(mocker):
                 pass
         
         is_our_target = False
-        if target_name in ("run_crawl_and_render", "run_batch_render_subprocess"):
+        if target_name in ("run_crawl_and_render", "collect_details_and_render"):
             is_our_target = True
         elif isinstance(target, MagicMock) or (target is not None and "Mock" in type(target).__name__):
             is_our_target = True
@@ -205,7 +205,8 @@ def test_post_crawl_hot_now_success(client, mock_db, mocker):
     assert response.json() == mock_articles
 
     # Verify pipeline was run and rendering subprocess was executed
-    mock_pipeline.run.assert_called_once_with(limit=20)
+    mock_pipeline.collect_feeds.assert_called_once_with()
+    mock_pipeline.collect_details.assert_called_once_with()
     mock_sub.assert_called_once()
     mock_db.get_articles.assert_called_once_with(hot=False, category=None, limit=50)
 
@@ -233,3 +234,70 @@ def test_publisher_filter(client, mock_db):
     assert client.get("/api/articles?language=vi&source=bbc").status_code == 422
     sources = client.get("/api/sources").json()
     assert {"id": "dw", "name": "DW", "language": "en"} in sources
+
+
+def test_existing_cron_collects_every_recent_item_and_resumes_missing_details(client, mocker, tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    from xml.etree.ElementTree import Element, SubElement, tostring
+
+    import httpx
+    from backend.src.db.neon import JSONDBClient
+    from backend.src.scraper.feeds import SOURCES
+
+    db = JSONDBClient()
+    db.file_path = str(tmp_path / "cron.json")
+    db._init_db()
+    monkeypatch.setenv("INTERNAL_CRON_SECRET", "fixture-token")
+    mocker.patch("backend.src.etl.pipeline.NeonDBClient", return_value=db)
+    mocker.patch("backend.src.api.scheduler.NeonDBClient", return_value=db)
+    mocker.patch("backend.src.api.main.db_client", db)
+    mocker.patch("backend.src.api.scheduler.render_articles")
+    feeds = {source.feed_url: source for source in SOURCES}
+    requests = []
+    published = datetime.now(timezone.utc).isoformat()
+    def respond(request):
+        url = str(request.url)
+        if url in feeds:
+            source = feeds[url]
+            root = Element("rss")
+            channel = SubElement(root, "channel")
+            for i in range(24 if source.id == "vietnamplus" else 1):
+                item = SubElement(channel, "item")
+                for tag, text in {
+                    "link": f"https://{source.domains[0]}/story-{i}", "title": f"Headline {i}",
+                    "pubDate": published, "description": "RSS description",
+                }.items():
+                    SubElement(item, tag).text = text
+            return httpx.Response(200, content=tostring(root))
+        requests.append(url)
+        if url.endswith("story-23") and requests.count(url) == 1:
+            return httpx.Response(503)
+        # A fixture containing the five supported publishers' editorial containers.
+        html = ('<meta property="og:image" content="/cover.jpg"><meta property="og:description" content="Reader lead">'
+                '<article><div class="article__body detail-content fck_detail rich-text" data-testid="rich-text">'
+                '<p class="Normal">Full article paragraph.</p></div></article>')
+        return httpx.Response(200, text=html, headers={"Content-Type": "text/html"})
+
+    make_client = httpx.Client
+    transport = httpx.MockTransport(respond)
+    mocker.patch("backend.src.etl.pipeline.httpx.Client", side_effect=lambda **kw: make_client(transport=transport, **kw))
+    assert client.get("/internal/crawl?secret=fixture-token").json() == {"status": "ok"}
+    assert len(requests) == 28
+    rows = db._read()
+    assert len(rows) == 28
+    retry = next(row for row in rows if row["source_url"].endswith("story-23"))
+    assert retry["reader_due_at"] and not retry.get("reader_detail")
+    ready = next(row for row in rows if row["source"] == "dw")
+    assert ready["reader_due_at"] is None
+    assert client.get(f"/api/articles/{ready['id']}/reader").json()["blocks"][0]["text"] == "Full article paragraph."
+    preview, = client.get("/api/articles?source=dw").json()
+    assert preview["reader_image"].endswith("/cover.jpg")
+    assert preview["reader_intro"] == "Reader lead"
+    assert "reader_detail" not in preview
+
+    # A restart or repeat trigger skips completed records and honours the retry time.
+    retry["reader_due_at"] = published
+    db._write(rows)
+    assert client.post("/internal/crawl", headers={"X-Cron-Token": "fixture-token"}).json() == {"status": "ok"}
+    assert len(requests) == 29 and requests[-1] == retry["source_url"]
+    assert all(row["reader_due_at"] is None for row in db._read())

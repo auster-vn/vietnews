@@ -1,5 +1,5 @@
 import MainFeed from "@/components/MainFeed";
-import { selectStory, type Detail, type Filters, type NewsSource, type Story } from "@/lib/reader";
+import { selectStory, type Filters, type NewsSource, type Story } from "@/lib/reader";
 
 type Params = Promise<Record<string, string | string[] | undefined>>;
 const string = (value: string | string[] | undefined) => typeof value === "string" ? value : "";
@@ -30,6 +30,5 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
     readApi<NewsSource[]>("/api/sources", 3600), readApi<Story[]>(`/api/articles?${query}`, 60),
   ]);
   const selected = selectStory(articles || [], filters, string(params.story));
-  const detail = selected.story ? await readApi<Detail>(`/api/articles/${selected.story.id}/reader`, 900) : null;
-  return <MainFeed filters={filters} sources={sources || []} {...selected} detail={detail} failed={articles === null}/>;
+  return <MainFeed filters={filters} sources={sources || []} {...selected} failed={articles === null}/>;
 }

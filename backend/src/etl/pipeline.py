@@ -1,5 +1,6 @@
 import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timedelta, timezone
 from threading import Lock
 
 import httpx
@@ -7,41 +8,73 @@ import httpx
 from backend.src.db.neon import NeonDBClient
 from backend.src.etl.classifier import calculate_hot_score
 from backend.src.scraper.feeds import SOURCES, fetch_feed
-from backend.src.scraper.reader import warm_detail
+from backend.src.scraper.reader import read_publisher_page
 
 logger = logging.getLogger(__name__)
-_crawl_lock = Lock()
+_feed_lock = Lock()
+_detail_lock = Lock()
 
 
 class ETLPipeline:
     def __init__(self):
         self.db_client = NeonDBClient()
 
-    def run(self, limit: int = 20) -> int:
-        """Fetch up to limit articles per publisher, retaining successful batches."""
-        if not _crawl_lock.acquire(blocking=False):
-            logger.info("Feed refresh already running")
-            return 0
-        try:
-            written = 0
-            with httpx.Client(timeout=12, follow_redirects=True, headers={"User-Agent": "VietNews/1.0"}) as client:
-                with ThreadPoolExecutor(max_workers=4) as pool:
-                    jobs = {pool.submit(fetch_feed, client, source, limit): source for source in SOURCES}
-                    for job in as_completed(jobs):
-                        source = jobs[job]
-                        try:
-                            articles = job.result()
-                        except (httpx.HTTPError, ValueError, SyntaxError) as error:
-                            logger.warning("Skipping feed %s: %s", source.id, error)
-                            continue
-                        for article in articles:
-                            article["hot_score"] = calculate_hot_score(article)
-                        count = self.db_client.insert_feed_articles(articles)
-                        if articles:
-                            # Publish the feed first, then prepare the landing story for this source.
-                            pool.submit(warm_detail, articles[0])
-                        written += count
-                        logger.info("Feed %s: %d current, %d new", source.id, len(articles), count)
-            return written
-        finally:
-            _crawl_lock.release()
+    def run(self, limit: int | None = None) -> int:
+        """Scheduled runs ingest the full recent feed and drain outstanding article detail work."""
+        written = self.collect_feeds(limit)
+        self.collect_details()
+        return written
+
+    def collect_details(self):
+        # A concurrent cron call can add rows while the first pass is running.
+        # Snapshot the remaining work after the previous pass has committed it.
+        with _detail_lock, httpx.Client(timeout=10, headers={"User-Agent": "VietNews/1.0"}) as client:
+            with ThreadPoolExecutor(max_workers=len(SOURCES)) as pool:
+                jobs = [pool.submit(self._collect_details, client, source) for source in SOURCES]
+                for job in as_completed(jobs):
+                    job.result()
+
+    def collect_feeds(self, limit=None):
+        written = 0
+        with (
+            _feed_lock,
+            httpx.Client(timeout=10, follow_redirects=True, headers={"User-Agent": "VietNews/1.0"}) as client,
+            ThreadPoolExecutor(max_workers=4) as pool,
+        ):
+            jobs = {pool.submit(fetch_feed, client, source, limit): source for source in SOURCES}
+            for job in as_completed(jobs):
+                source = jobs[job]
+                try:
+                    articles = job.result()
+                except (httpx.HTTPError, ValueError, SyntaxError) as error:
+                    logger.warning("Skipping feed %s: %s", source.id, error)
+                    continue
+                for article in articles:
+                    article["hot_score"] = calculate_hot_score(article)
+                written += self.db_client.insert_feed_articles(articles)
+        return written
+
+    def _collect_details(self, client, source):
+        # One sequential stream per publisher. Commit the first result immediately,
+        # then checkpoint in batches so a restart can resume unfinished articles.
+        results = []
+        for index, article in enumerate(self.db_client.pending_reader_articles(source.id)):
+            detail = None
+            due = datetime.now(timezone.utc) + timedelta(hours=1)
+            try:
+                page = read_publisher_page(client, source, article["source_url"])
+                detail = {"intro": "", "image": "", "image_alt": "", "blocks": [], **(article.get("reader_detail") or {})}
+                detail.update({key: value for key, value in page.items() if value})
+                if detail.get("blocks"):
+                    if not detail.get("intro"):
+                        detail["intro"] = next((b["text"] for b in detail["blocks"] if b["kind"] == "paragraph"), "")
+                    if detail.get("intro") and (detail.get("image") or article.get("thumbnail_url")):
+                        due = None
+            except (httpx.HTTPError, ValueError) as error:
+                logger.info("Retrying %s article %s later: %s", source.id, article["id"], type(error).__name__)
+            results.append((article["id"], detail if detail and any(detail.values()) else None, due, article.get("reader_due_at")))
+            if index == 0 or len(results) == 8:
+                self.db_client.save_reader_results(results)
+                results.clear()
+        if results:
+            self.db_client.save_reader_results(results)

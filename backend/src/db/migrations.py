@@ -49,6 +49,10 @@ def run_migrations():
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_articles_edition_time ON articles(language, published_at DESC, id DESC);")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_articles_source_time ON articles(source, published_at DESC, id DESC);")
 
+        cursor.execute("ALTER TABLE articles ADD COLUMN IF NOT EXISTS reader_detail JSONB;")
+        # A timestamp is pending work. NULL means the public body and image were collected.
+        cursor.execute("ALTER TABLE articles ADD COLUMN IF NOT EXISTS reader_due_at TIMESTAMPTZ DEFAULT NOW();")
+
         # Create indexes to speed up sorting by score and age
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_articles_hot_score ON articles(hot_score DESC);")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_articles_created_at ON articles(created_at DESC);")

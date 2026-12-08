@@ -3,14 +3,19 @@ import psycopg2
 import json
 import uuid
 import tempfile
+from contextlib import nullcontext
 from functools import wraps
 from threading import RLock
-from psycopg2.extras import execute_values
+from psycopg2.extras import Json, execute_values
 from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, List, Optional
 
 # Local clients share one file across API and scheduler threads.
 _local_lock = RLock()
+
+
+def renderer_write_guard():
+    return nullcontext() if os.getenv("NEON_DATABASE_URL") else _local_lock
 
 
 def serialized_write(method):
@@ -56,9 +61,10 @@ class JSONDBClient:
         for article in articles:
             existing = known.get(article["source_url"])
             if existing:
-                if article["summary"] and existing.get("summary") != article["summary"]:
-                    existing["summary"] = article["summary"]
-                    existing["updated_at"] = now
+                updates = {field: article[field] for field in ("title", "summary", "thumbnail_url")
+                           if article.get(field) and existing.get(field) != article[field]}
+                if updates:
+                    existing.update(updates, updated_at=now, reader_due_at=now)
                     changed = True
                 continue
             data.append({**article, "id": str(uuid.uuid4()), "created_at": now, "updated_at": now,
@@ -68,6 +74,37 @@ class JSONDBClient:
         if added or changed:
             self._write(data)
         return added
+
+    def pending_reader_articles(self, source):
+        now = datetime.now(timezone.utc)
+        pending = []
+        for row in self._read():
+            if row.get("source", "vietnamplus") != source:
+                continue
+            due = row.get("reader_due_at", "")
+            if due is None or (due and datetime.fromisoformat(due) > now):
+                continue
+            try:
+                published = datetime.fromisoformat(row["published_at"])
+                if now - timedelta(days=3) <= published <= now:
+                    pending.append(row)
+            except (ValueError, TypeError):
+                continue
+        return sorted(pending, key=lambda row: datetime.fromisoformat(row["published_at"]), reverse=True)
+
+    @serialized_write
+    def save_reader_results(self, results):
+        data = self._read()
+        updates = {article_id: (detail, due, previous_due) for article_id, detail, due, previous_due in results}
+        for row in data:
+            if row["id"] in updates:
+                detail, due, previous_due = updates[row["id"]]
+                if row.get("reader_due_at") != previous_due:
+                    continue
+                if detail:
+                    row["reader_detail"] = detail
+                row["reader_due_at"] = due.isoformat() if due else None
+        self._write(data)
 
     @serialized_write
     def upsert_article(self, article: Dict[str, Any]) -> None:
@@ -145,6 +182,10 @@ class JSONDBClient:
             row = {"source": "vietnamplus", "language": "vi", **item}
             if (language and row["language"] != language) or (source and row["source"] != source):
                 continue
+            detail = row.pop("reader_detail", None) or {}
+            row.pop("reader_due_at", None)
+            row.update(reader_intro=detail.get("intro"), reader_image=detail.get("image"),
+                       reader_image_alt=detail.get("image_alt"))
             filtered.append(row)
 
         def sort_key(row):
@@ -237,11 +278,50 @@ class NeonDBClient:
                 inserted = execute_values(cursor, f"""
                     INSERT INTO articles ({", ".join(columns)}) VALUES %s
                     ON CONFLICT (source_url) DO UPDATE
-                    SET summary = EXCLUDED.summary, updated_at = NOW()
-                    WHERE EXCLUDED.summary <> '' AND articles.summary IS DISTINCT FROM EXCLUDED.summary
+                    SET title = EXCLUDED.title,
+                        summary = COALESCE(NULLIF(EXCLUDED.summary, ''), articles.summary),
+                        thumbnail_url = COALESCE(EXCLUDED.thumbnail_url, articles.thumbnail_url),
+                        updated_at = NOW(), reader_due_at = NOW()
+                    WHERE articles.title IS DISTINCT FROM EXCLUDED.title
+                       OR (EXCLUDED.summary <> '' AND articles.summary IS DISTINCT FROM EXCLUDED.summary)
+                       OR (EXCLUDED.thumbnail_url IS NOT NULL AND articles.thumbnail_url IS DISTINCT FROM EXCLUDED.thumbnail_url)
                     RETURNING (xmax = 0) AS is_new
                 """, values, fetch=True)
             return sum(is_new for (is_new,) in inserted)
+        finally:
+            conn.close()
+
+    def pending_reader_articles(self, source):
+        if self.local_client:
+            return self.local_client.pending_reader_articles(source)
+        conn = self._get_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute("""
+                    SELECT id, source_url, thumbnail_url, reader_detail, reader_due_at
+                    FROM articles WHERE source = %s AND reader_due_at <= NOW()
+                      AND published_at BETWEEN NOW() - INTERVAL '3 days' AND NOW()
+                    ORDER BY published_at DESC
+                """, (source,))
+                return [dict(id=str(row[0]), source_url=row[1], thumbnail_url=row[2], reader_detail=row[3], reader_due_at=row[4])
+                        for row in cursor.fetchall()]
+        finally:
+            conn.close()
+
+    def save_reader_results(self, results):
+        if self.local_client:
+            return self.local_client.save_reader_results(results)
+        conn = self._get_connection()
+        try:
+            values = [(article_id, Json(detail) if detail else None, due, previous_due)
+                      for article_id, detail, due, previous_due in results]
+            with conn, conn.cursor() as cursor:
+                execute_values(cursor, """
+                    UPDATE articles AS a SET reader_detail = COALESCE(v.detail, a.reader_detail),
+                                             reader_due_at = v.due
+                    FROM (VALUES %s) AS v(id, detail, due, previous_due)
+                    WHERE a.id = v.id AND a.reader_due_at = v.previous_due
+                """, values, template="(%s::uuid,%s::jsonb,%s::timestamptz,%s::timestamptz)")
         finally:
             conn.close()
 
@@ -340,7 +420,8 @@ class NeonDBClient:
                 params.append(source)
                 
             sql = """
-                SELECT id, source_url, title, summary, category, thumbnail_url, hot_score, published_at, rendered_image_url, is_rendered, image_width, image_height, updated_at, source, language
+                SELECT id, source_url, title, summary, category, thumbnail_url, hot_score, published_at, rendered_image_url, is_rendered, image_width, image_height, updated_at, source, language,
+                       reader_detail->>'intro', reader_detail->>'image', reader_detail->>'image_alt'
                 FROM articles
             """
             if conditions:
@@ -367,6 +448,7 @@ class NeonDBClient:
                     "image_width": row[10],
                     "image_height": row[11],
                     "source": row[13], "language": row[14],
+                    "reader_intro": row[15], "reader_image": row[16], "reader_image_alt": row[17],
                     "updated_at": row[12].isoformat() if row[12] and hasattr(row[12], 'isoformat') else (str(row[12]) if row[12] else None)
                 })
             return articles
@@ -421,7 +503,7 @@ class NeonDBClient:
         cursor = conn.cursor()
         try:
             sql = """
-                SELECT id, source_url, title, summary, category, thumbnail_url, hot_score, published_at, rendered_image_url, is_rendered, image_width, image_height, updated_at, source, language
+                SELECT id, source_url, title, summary, category, thumbnail_url, hot_score, published_at, rendered_image_url, is_rendered, image_width, image_height, updated_at, source, language, reader_detail
                 FROM articles
                 WHERE id = %s
             """
@@ -442,7 +524,7 @@ class NeonDBClient:
                 "is_rendered": row[9],
                 "image_width": row[10],
                 "image_height": row[11],
-                "source": row[13], "language": row[14],
+                "source": row[13], "language": row[14], "reader_detail": row[15],
                 "updated_at": row[12].isoformat() if row[12] and hasattr(row[12], 'isoformat') else (str(row[12]) if row[12] else None)
             }
         finally:
