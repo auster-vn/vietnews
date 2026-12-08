@@ -25,8 +25,8 @@ function StoryPhoto({ story, publisher }: { story: Story; publisher: string }) {
   }, [index, current?.url, current?.direct]);
   if (!current) return <figure className="photo-unavailable"><Newspaper aria-hidden="true" strokeWidth={1.3}/>
     <figcaption>Bìa minh họa · {publisher}</figcaption></figure>;
-  return <figure className="story-photo"><Image key={index} ref={ref} src={current.url} fill
-    sizes="(max-width: 640px) 38vw, (max-width: 820px) 44vw, (max-width: 1168px) 52vw, 582px" loading="eager" fetchPriority="high"
+  return <figure className="story-photo"><Image key={index} ref={ref} src={current.url} width={1200} height={750}
+    sizes="(orientation: portrait) and (max-width: 700px) calc(100vw - 32px), (max-width: 640px) 38vw, (max-width: 820px) 44vw, (max-width: 1168px) 52vw, 582px" loading="eager" fetchPriority="high"
     unoptimized={current.direct} referrerPolicy="no-referrer" onError={() => setIndex(index + 1)}
     alt={current.url === story.reader_image && story.reader_image_alt ? story.reader_image_alt : `Hình trong bản tin của ${publisher}`}/></figure>;
 }
