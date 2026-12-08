@@ -12,17 +12,14 @@
 ---
 
 ## 📖 Introduction
-**VietNews** is a full-stack, automated data engineering and visualization pipeline that scrapes major news streams (like VietnamPlus), filters and ranks stories using an algorithmic **Hot Score**, dynamically renders custom vector news infographics using **Node.js Satori**, and hosts a premium real-time operations dashboard for cross-device viewing.
+VietNews is a chronological news reader. The Vietnamese edition includes VietnamPlus, VnExpress and Tuổi Trẻ. The English world edition includes BBC News and DW. Select a publisher to read its headlines, short summaries and links to the original articles.
 
-### 🌟 Key Features
-- **High-Performance Crawler & ETL:** Uses Python's `Selectolax` parser to scrape articles efficiently, utilizing Redis Cloud cache to prevent duplicate content ingestion.
-- **Hot Score Engine:** Ranks articles algorithmically from `0` to `100` based on category urgency, temporal decay, and headline density.
-- **Dynamic Infographics Renderer:** Uses React templates compiled by Node.js/TypeScript `Satori` to produce high-resolution, lightweight SVG-to-PNG visual assets.
-- **Cloud Storage Sync:** Seamlessly uploads rendered news cards to `Cloudinary CDN`.
-- **Hybrid Preview Architecture:** Supports high-fidelity live CSS rendering of the cards on the client-side for optimization alongside static PNG fallback options.
-- **Premium Multi-Device UI:**
-  - **Desktop**: Real-time split-screen Operations Dashboard with metrics overview, automatic autoplay scanner, zoomable lightbox modal, and rapid filter/search drawers.
-  - **Mobile**: Intuitive Tinder-style swipe interface for quick news scanning.
+### How updates work
+
+- The backend reads publisher RSS feeds at startup and every 20 minutes while the service is running. Up to four feeds are fetched concurrently. A failed feed can retry at the next refresh.
+- The pipeline normalizes publication times and tracking URLs, then inserts one batch per publisher. A unique URL constraint prevents duplicate rows on retries. Recent headlines are available immediately through the API, independently of image rendering.
+- `GET /api/sources` lists publisher IDs and languages. For example, `GET /api/articles?language=en&source=bbc&limit=20` returns the newest BBC items from the last three days.
+- The existing image renderer and VietnamPlus on-demand tool remain accessible at `/cong-cu`.
 
 ---
 
@@ -33,8 +30,7 @@ The following diagram illustrates how data flows from the scraper, through the d
 ```mermaid
 graph TD
     %% Scraper & Pipeline%%
-    VP[VietnamPlus.vn] -->|Scrape HTML| ETL[Python ETL Scraper]
-    Redis[(Redis Cloud Cache)] <-->|Check Duplicates| ETL
+    VP[Publisher RSS feeds] -->|Headlines and summaries| ETL[Python ETL]
     ETL -->|Calculate Hot Score| DB[(Neon PostgreSQL)]
     
     %% Renderer %%
@@ -51,7 +47,7 @@ graph TD
     classDef client fill:#8b5cf6,stroke:#6d28d9,color:#fff;
     
     class ETL,Render main;
-    class DB,Redis,Cloudinary storage;
+    class DB,Cloudinary storage;
     class Next client;
 ```
 
@@ -62,7 +58,7 @@ graph TD
 - **Frontend:** Next.js (TypeScript, TailwindCSS, Framer Motion)
 - **Backend:** FastAPI (Python, Uvicorn, APScheduler)
 - **Renderer Engine:** Node.js (TypeScript, Satori, Resvg)
-- **Databases:** Neon PostgreSQL, Redis Cloud
+- **Databases:** Neon PostgreSQL or local JSON
 - **Media Delivery:** Cloudinary CDN
 
 ---
@@ -76,7 +72,6 @@ Make sure you have installed:
 - **Python** $\ge 3.12$ (using `uv` package manager is highly recommended)
 - **Node.js** $\ge 18$ & npm
 - A PostgreSQL database (Neon Postgres free instance recommended)
-- A Redis instance (Redis Cloud free instance recommended)
 - A Cloudinary account (Free tier)
 
 ---
@@ -95,11 +90,6 @@ Make sure you have installed:
    # Neon Postgres DB
    NEON_DATABASE_URL=postgresql://user:password@host/dbname?sslmode=require
    
-   # Redis Cache
-   REDIS_HOST=your-redis-host.db.redis.io
-   REDIS_PORT=16444
-   REDIS_PASSWORD=your-redis-password
-
    # Cloudinary Media Storage
    CLOUDINARY_CLOUD_NAME=your-cloud-name
    CLOUDINARY_API_KEY=your-api-key
@@ -139,7 +129,7 @@ Make sure you have installed:
    * **Start Backend Server:**
      ```bash
      cd ../backend
-     PYTHONPATH=. uv run uvicorn src.api.main:app --port 8000 --reload
+     PYTHONPATH=.. uv run uvicorn backend.src.api.main:app --port 8000 --reload
      ```
    * **Start Frontend Server:**
      ```bash

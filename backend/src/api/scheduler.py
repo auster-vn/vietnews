@@ -1,4 +1,5 @@
 from apscheduler.schedulers.background import BackgroundScheduler
+from datetime import datetime, timezone
 import subprocess
 import os
 import logging
@@ -39,9 +40,15 @@ def run_crawl_and_render():
     except Exception as e:
         logger.exception(f"Error in scheduled crawl and render job: {e}")
 
+def refresh_feeds():
+    ETLPipeline().run(limit=20)
+
+
 def start_scheduler():
     if not scheduler.running:
-        scheduler.add_job(run_crawl_and_render, 'interval', hours=6, id='crawl_job')
+        scheduler.add_job(refresh_feeds, "interval", minutes=20, id="feed_refresh",
+                          next_run_time=datetime.now(timezone.utc), replace_existing=True, coalesce=True)
+        scheduler.add_job(run_crawl_and_render, "interval", hours=6, id="crawl_job", replace_existing=True)
         scheduler.start()
         logger.info("Background scheduler started successfully.")
 

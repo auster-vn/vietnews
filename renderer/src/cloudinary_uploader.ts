@@ -62,6 +62,7 @@ export async function processUnrenderedArticles(limit: number = 5): Promise<numb
     for (const row of unrendered) {
       try {
         const article = {
+          source_url: row.source_url,
           title: row.title,
           summary: row.summary,
           category: row.category,
@@ -110,7 +111,7 @@ export async function processUnrenderedArticles(limit: number = 5): Promise<numb
   try {
     // Select articles needing image rendering (hot ones only)
     const res = await client.query(
-      `SELECT id, title, summary, category, thumbnail_url, hot_score, published_at 
+      `SELECT id, source_url, title, summary, category, thumbnail_url, hot_score, published_at
        FROM articles 
        WHERE is_rendered = FALSE AND hot_score >= 60
        ORDER BY hot_score DESC, created_at DESC 
@@ -122,6 +123,7 @@ export async function processUnrenderedArticles(limit: number = 5): Promise<numb
     for (const row of res.rows) {
       try {
         const article = {
+          source_url: row.source_url,
           title: row.title,
           summary: row.summary,
           category: row.category,
@@ -181,6 +183,7 @@ export async function renderSingleArticle(id: string): Promise<boolean> {
     }
     
     const article = {
+      source_url: row.source_url,
       title: row.title,
       summary: row.summary,
       category: row.category,
@@ -216,7 +219,7 @@ export async function renderSingleArticle(id: string): Promise<boolean> {
 
   try {
     const res = await client.query(
-      `SELECT id, title, summary, category, thumbnail_url, hot_score, published_at 
+      `SELECT id, source_url, title, summary, category, thumbnail_url, hot_score, published_at
        FROM articles 
        WHERE id = $1`,
       [id]
@@ -229,6 +232,7 @@ export async function renderSingleArticle(id: string): Promise<boolean> {
 
     const row = res.rows[0];
     const article = {
+      source_url: row.source_url,
       title: row.title,
       summary: row.summary,
       category: row.category,

@@ -2,8 +2,24 @@ import os
 import psycopg2
 import json
 import uuid
+import tempfile
+from functools import wraps
+from threading import RLock
+from psycopg2.extras import execute_values
 from datetime import datetime, timezone, timedelta
 from typing import Dict, Any, List, Optional
+
+# Local clients share one file across API and scheduler threads.
+_local_lock = RLock()
+
+
+def serialized_write(method):
+    @wraps(method)
+    def wrapped(*args, **kwargs):
+        with _local_lock:
+            return method(*args, **kwargs)
+    return wrapped
+
 
 class JSONDBClient:
     def __init__(self):
@@ -11,31 +27,43 @@ class JSONDBClient:
         self.file_path = os.path.join(base_dir, "vietnews.json")
         self._init_db()
 
+    @serialized_write
     def _init_db(self):
         if not os.path.exists(self.file_path):
-            try:
-                with open(self.file_path, "w", encoding="utf-8") as f:
-                    json.dump([], f, ensure_ascii=False, indent=2)
-            except Exception as e:
-                print(f"Error initializing JSON DB: {e}")
+            self._write([])
 
     def _read(self) -> List[Dict[str, Any]]:
-        try:
-            if not os.path.exists(self.file_path):
-                self._init_db()
-            with open(self.file_path, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except Exception as e:
-            print(f"Error reading JSON DB: {e}")
-            return []
+        with open(self.file_path, encoding="utf-8") as file:
+            return json.load(file)
 
     def _write(self, data: List[Dict[str, Any]]):
-        try:
-            with open(self.file_path, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
-        except Exception as e:
-            print(f"Error writing to JSON DB: {e}")
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=os.path.dirname(self.file_path), delete=False) as file:
+            try:
+                json.dump(data, file, ensure_ascii=False)
+                file.close()
+                os.replace(file.name, self.file_path)
+            finally:
+                if os.path.exists(file.name):
+                    os.unlink(file.name)
 
+    @serialized_write
+    def insert_feed_articles(self, articles):
+        data = self._read()
+        known = {row["source_url"] for row in data}
+        now = datetime.now(timezone.utc).isoformat()
+        added = 0
+        for article in articles:
+            if article["source_url"] in known:
+                continue
+            data.append({**article, "id": str(uuid.uuid4()), "created_at": now, "updated_at": now,
+                         "is_rendered": False, "rendered_image_url": None})
+            known.add(article["source_url"])
+            added += 1
+        if added:
+            self._write(data)
+        return added
+
+    @serialized_write
     def upsert_article(self, article: Dict[str, Any]) -> None:
         data = self._read()
         now_str = datetime.now(timezone.utc).isoformat()
@@ -87,7 +115,8 @@ class JSONDBClient:
         filtered.sort(key=lambda x: (x.get("hot_score", 0), x.get("created_at", "")), reverse=True)
         return filtered[:limit]
 
-    def get_articles(self, hot: bool = False, category: str = None, limit: int = 20) -> List[Dict[str, Any]]:
+    def get_articles(self, hot: bool = False, category: str = None, limit: int = 20,
+                     language: str = None, source: str = None) -> List[Dict[str, Any]]:
         data = self._read()
         now = datetime.now(timezone.utc)
         filtered = []
@@ -100,16 +129,22 @@ class JSONDBClient:
                 # Automatically hide articles older than 3 days
                 if delta.total_seconds() > 3 * 24 * 3600:
                     continue
-            except Exception:
-                pass
+            except (ValueError, TypeError, AttributeError):
+                continue
 
             if hot and item.get("hot_score", 0) < 60:
                 continue
             if category and item.get("category") != category:
                 continue
-            filtered.append(item)
-            
-        filtered.sort(key=lambda x: (x.get("hot_score", 0), x.get("published_at") or x.get("created_at") or ""), reverse=True)
+            row = {"source": "vietnamplus", "language": "vi", **item}
+            if (language and row["language"] != language) or (source and row["source"] != source):
+                continue
+            filtered.append(row)
+
+        def sort_key(row):
+            date = datetime.fromisoformat(row["published_at"])
+            return (row.get("hot_score", 0) if hot else 0, date.timestamp(), row["id"])
+        filtered.sort(key=sort_key, reverse=True)
         return filtered[:limit]
 
     def get_banner_articles(self) -> List[Dict[str, Any]]:
@@ -146,6 +181,7 @@ class JSONDBClient:
                 return item
         return None
 
+    @serialized_write
     def delete_old_articles(self, days: int = 3) -> int:
         data = self._read()
         now = datetime.now(timezone.utc)
@@ -180,6 +216,25 @@ class NeonDBClient:
     def _get_connection(self):
         url = self.db_url or "postgresql://localhost:5432/postgres"
         return psycopg2.connect(url)
+
+    def insert_feed_articles(self, articles: list[dict]) -> int:
+        if not articles:
+            return 0
+        if self.local_client:
+            return self.local_client.insert_feed_articles(articles)
+        columns = ("source_url", "title", "summary", "category", "thumbnail_url",
+                   "hot_score", "published_at", "source", "language")
+        values = [tuple(article[key] for key in columns) for article in articles]
+        conn = self._get_connection()
+        try:
+            with conn, conn.cursor() as cursor:
+                inserted = execute_values(cursor, f"""
+                    INSERT INTO articles ({", ".join(columns)}) VALUES %s
+                    ON CONFLICT (source_url) DO NOTHING RETURNING id
+                """, values, fetch=True)
+            return len(inserted)
+        finally:
+            conn.close()
 
     def upsert_article(self, article: Dict[str, Any]) -> None:
         if self.local_client:
@@ -253,9 +308,10 @@ class NeonDBClient:
             cursor.close()
             conn.close()
 
-    def get_articles(self, hot: bool = False, category: str = None, limit: int = 20) -> List[Dict[str, Any]]:
+    def get_articles(self, hot: bool = False, category: str = None, limit: int = 20,
+                     language: str = None, source: str = None) -> List[Dict[str, Any]]:
         if self.local_client:
-            return self.local_client.get_articles(hot=hot, category=category, limit=limit)
+            return self.local_client.get_articles(hot=hot, category=category, limit=limit, language=language, source=source)
             
         conn = self._get_connection()
         cursor = conn.cursor()
@@ -267,14 +323,21 @@ class NeonDBClient:
             if category:
                 conditions.append("category = %s")
                 params.append(category)
+            if language:
+                conditions.append("language = %s")
+                params.append(language)
+            if source:
+                conditions.append("source = %s")
+                params.append(source)
                 
             sql = """
-                SELECT id, source_url, title, summary, category, thumbnail_url, hot_score, published_at, rendered_image_url, is_rendered, image_width, image_height, updated_at
+                SELECT id, source_url, title, summary, category, thumbnail_url, hot_score, published_at, rendered_image_url, is_rendered, image_width, image_height, updated_at, source, language
                 FROM articles
             """
             if conditions:
                 sql += " WHERE " + " AND ".join(conditions)
-            sql += " ORDER BY hot_score DESC, published_at DESC, created_at DESC LIMIT %s"
+            order = "hot_score DESC, " if hot else ""
+            sql += f" ORDER BY {order}published_at DESC, id DESC LIMIT %s"
             params.append(limit)
             
             cursor.execute(sql, tuple(params))
@@ -294,6 +357,7 @@ class NeonDBClient:
                     "is_rendered": row[9],
                     "image_width": row[10],
                     "image_height": row[11],
+                    "source": row[13], "language": row[14],
                     "updated_at": row[12].isoformat() if row[12] and hasattr(row[12], 'isoformat') else (str(row[12]) if row[12] else None)
                 })
             return articles
@@ -309,7 +373,7 @@ class NeonDBClient:
         cursor = conn.cursor()
         try:
             sql = """
-                SELECT id, source_url, title, summary, category, thumbnail_url, hot_score, published_at, rendered_image_url, is_rendered, image_width, image_height, updated_at
+                SELECT id, source_url, title, summary, category, thumbnail_url, hot_score, published_at, rendered_image_url, is_rendered, image_width, image_height, updated_at, source, language
                 FROM articles
                 WHERE is_rendered = TRUE AND published_at >= NOW() - INTERVAL '24 hours'
                 ORDER BY hot_score DESC, created_at DESC
@@ -332,6 +396,7 @@ class NeonDBClient:
                     "is_rendered": row[9],
                     "image_width": row[10],
                     "image_height": row[11],
+                    "source": row[13], "language": row[14],
                     "updated_at": row[12].isoformat() if row[12] and hasattr(row[12], 'isoformat') else (str(row[12]) if row[12] else None)
                 })
             return articles
@@ -347,7 +412,7 @@ class NeonDBClient:
         cursor = conn.cursor()
         try:
             sql = """
-                SELECT id, source_url, title, summary, category, thumbnail_url, hot_score, published_at, rendered_image_url, is_rendered, image_width, image_height, updated_at
+                SELECT id, source_url, title, summary, category, thumbnail_url, hot_score, published_at, rendered_image_url, is_rendered, image_width, image_height, updated_at, source, language
                 FROM articles
                 WHERE id = %s
             """
@@ -368,6 +433,7 @@ class NeonDBClient:
                 "is_rendered": row[9],
                 "image_width": row[10],
                 "image_height": row[11],
+                "source": row[13], "language": row[14],
                 "updated_at": row[12].isoformat() if row[12] and hasattr(row[12], 'isoformat') else (str(row[12]) if row[12] else None)
             }
         finally:
@@ -382,7 +448,7 @@ class NeonDBClient:
         cursor = conn.cursor()
         try:
             sql = """
-                SELECT id, source_url, title, summary, category, thumbnail_url, hot_score, published_at, rendered_image_url, is_rendered, image_width, image_height, updated_at
+                SELECT id, source_url, title, summary, category, thumbnail_url, hot_score, published_at, rendered_image_url, is_rendered, image_width, image_height, updated_at, source, language
                 FROM articles
                 WHERE source_url = %s
             """
@@ -403,6 +469,7 @@ class NeonDBClient:
                 "is_rendered": row[9],
                 "image_width": row[10],
                 "image_height": row[11],
+                "source": row[13], "language": row[14],
                 "updated_at": row[12].isoformat() if row[12] and hasattr(row[12], 'isoformat') else (str(row[12]) if row[12] else None)
             }
         finally:

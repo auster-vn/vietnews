@@ -13,7 +13,7 @@ jobs:
       - name: Ping Backend Health
         run: |
           echo "Pinging backend health endpoint..."
-          curl -s -o /dev/null -w "%{http_code}" https://vietnews-d1dc.onrender.com/health | grep -q "200" || echo "Backend ping returned non-200 status code"
+          curl -s -o /dev/null -w "%{http_code}" https://vietnews-m6tg.onrender.com/health | grep -q "200" || echo "Backend ping returned non-200 status code"
 
       - name: Ping Frontend Website
         run: |

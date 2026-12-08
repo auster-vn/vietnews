@@ -54,50 +54,23 @@ def test_calculate_hot_score_clamped():
     score = calculate_hot_score(article)
     assert score == 80
 
-def test_pipeline_run(mocker):
-    # Mock Scraper, Redis, DB client
-    mock_scraper = MagicMock()
-    mock_scraper.get_latest_articles.return_value = [
-        {
-            "source_url": "https://example.com/art1",
-            "title": "Bản tin chính trị nóng",
-            "summary": "Tóm tắt.",
-            "category": "chinh-tri",
-            "thumbnail_url": "https://example.com/art1.jpg",
-            "published_at": datetime.now(timezone.utc).isoformat()
-        },
-        {
-            "source_url": "https://example.com/art2",
-            "title": "Bản tin kinh tế",
-            "summary": "Tóm tắt.",
-            "category": "kinh-te",
-            "thumbnail_url": "https://example.com/art2.jpg",
-            "published_at": datetime.now(timezone.utc).isoformat()
-        }
-    ]
-    
-    mock_redis = MagicMock()
-    # Mock art1 as duplicate, art2 as new
-    mock_redis.is_duplicate.side_effect = lambda url: url == "https://example.com/art1"
-    
-    mock_db = MagicMock()
-    
-    # Patch constructors where they are imported inside the pipeline module
-    mocker.patch("backend.src.etl.pipeline.VietnamPlusScraper", return_value=mock_scraper)
-    mocker.patch("backend.src.etl.pipeline.RedisClient", return_value=mock_redis)
-    mocker.patch("backend.src.etl.pipeline.NeonDBClient", return_value=mock_db)
-    
+def test_run_retries_and_isolates_failed_publisher(mocker, tmp_path):
+    from backend.src.db.neon import JSONDBClient
+    from xml.etree.ElementTree import ParseError
+
+    client = JSONDBClient()
+    client.file_path = str(tmp_path / "articles.json")
+    client._init_db()
     pipeline = ETLPipeline()
-    processed_count = pipeline.run(limit=10)
-    
-    # Processed count should be 1 (art1 skipped, art2 processed)
-    assert processed_count == 1
-    
-    # Assert DB upsert called for art2
-    mock_db.upsert_article.assert_called_once()
-    upserted_arg = mock_db.upsert_article.call_args[0][0]
-    assert upserted_arg["source_url"] == "https://example.com/art2"
-    assert upserted_arg["hot_score"] == 60 # Fresh (40) + kinh-te (20) = 60
-    
-    # Assert Redis add_url called for art2
-    mock_redis.add_url.assert_called_once_with("https://example.com/art2")
+    pipeline.db_client = client
+    def fetch(_, source, limit):
+        if source.id == "bbc":
+            raise ParseError("bad XML")
+        return [{"source_url": "https://" + source.domains[0] + "/story", "source": source.id,
+                 "language": source.language, "category": "other", "title": "Title", "summary": "",
+                 "published_at": datetime.now(timezone.utc).isoformat(), "thumbnail_url": None}]
+    mocker.patch("backend.src.etl.pipeline.fetch_feed", side_effect=fetch)
+    mocker.patch("backend.src.etl.pipeline.httpx.Client")
+    assert pipeline.run() == 4
+    assert pipeline.run() == 0
+    assert [row["source"] for row in client.get_articles(language="en")] == ["dw"]

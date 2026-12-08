@@ -63,14 +63,14 @@ def test_get_articles_default(client, mock_db):
     response = client.get("/api/articles")
     assert response.status_code == 200
     assert response.json() == [{"title": "Article 1"}]
-    mock_db.get_articles.assert_called_once_with(hot=False, category=None, limit=20)
+    mock_db.get_articles.assert_called_once_with(hot=False, category=None, limit=20, language=None, source=None)
 
 def test_get_articles_with_filters(client, mock_db):
     mock_db.get_articles.return_value = [{"title": "Hot Political Article"}]
     response = client.get("/api/articles?hot=true&category=chinh-tri&limit=5")
     assert response.status_code == 200
     assert response.json() == [{"title": "Hot Political Article"}]
-    mock_db.get_articles.assert_called_once_with(hot=True, category="chinh-tri", limit=5)
+    mock_db.get_articles.assert_called_once_with(hot=True, category="chinh-tri", limit=5, language=None, source=None)
 
 def test_get_banner(client, mock_db):
     mock_db.get_banner_articles.return_value = [{"title": "Banner Article"}]
@@ -226,3 +226,10 @@ def test_post_cleanup_invalid_days(client):
     assert response.status_code == 422
 
 
+
+def test_publisher_filter(client, mock_db):
+    assert client.get("/api/articles?language=en&source=bbc").status_code == 200
+    mock_db.get_articles.assert_called_once_with(hot=False, category=None, limit=20, language="en", source="bbc")
+    assert client.get("/api/articles?language=vi&source=bbc").status_code == 422
+    sources = client.get("/api/sources").json()
+    assert {"id": "dw", "name": "DW", "language": "en"} in sources

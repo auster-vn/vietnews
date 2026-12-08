@@ -1,6 +1,7 @@
 import React from 'react';
 
 export interface ArticleData {
+  source_url?: string;
   title: string;
   summary: string;
   category: string;
@@ -179,7 +180,7 @@ export function ArticleTemplate(article: ArticleData) {
               display: 'flex'
             }}
           >
-            VietnamPlus
+            {article.source_url ? new URL(article.source_url).hostname.replace(/^www\./, '') : 'VietnamPlus'}
           </div>
         </div>
 

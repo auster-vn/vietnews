@@ -1,7 +1,8 @@
 from fastapi import FastAPI, HTTPException, Header, Response, status, Query
 import threading
 from fastapi.middleware.cors import CORSMiddleware
-from typing import Optional
+from typing import Literal, Optional
+from urllib.parse import urlsplit
 import os
 import subprocess
 import httpx
@@ -14,6 +15,7 @@ load_dotenv()
 
 from backend.src.db.neon import NeonDBClient
 from backend.src.api.scheduler import start_scheduler, shutdown_scheduler, run_crawl_and_render
+from backend.src.scraper.feeds import SOURCES
 from backend.src.scraper.vietnamplus import VietnamPlusScraper
 from backend.src.etl.cleaner import clean_summary
 from backend.src.etl.classifier import calculate_hot_score
@@ -59,16 +61,19 @@ async def health_check():
     """
     return {"status": "ok"}
 
+@app.get("/api/sources")
+def get_sources():
+    return [{"id": s.id, "name": s.name, "language": s.language} for s in SOURCES]
+
+
 @app.get("/api/articles")
-async def get_articles(hot: bool = False, category: str = None, limit: int = 20):
-    """
-    Fetch crawled articles with optional filters.
-    """
-    try:
-        articles = db_client.get_articles(hot=hot, category=category, limit=limit)
-        return articles
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+def get_articles(hot: bool = False, category: str = None, limit: int = Query(20, ge=1, le=100),
+                 language: Literal["vi", "en"] | None = None, source: str | None = None):
+    """Apply edition and publisher filters before taking the newest articles."""
+    if source and not any(s.id == source and language in (None, s.language) for s in SOURCES):
+        raise HTTPException(status_code=422, detail="Unknown source for this edition")
+    return db_client.get_articles(hot=hot, category=category, limit=limit, language=language, source=source)
+
 
 @app.get("/api/banner")
 async def get_banner():
@@ -111,7 +116,7 @@ class CrawlRequest(BaseModel):
     url: str
 
 @app.post("/api/articles/crawl-now")
-async def crawl_now(request: CrawlRequest):
+def crawl_now(request: CrawlRequest):
     """
     Actively crawls a specific VietnamPlus article URL, runs the ETL pipeline, 
     triggers synchronous rendering, and returns the updated article JSON.
@@ -119,12 +124,13 @@ async def crawl_now(request: CrawlRequest):
     url = request.url.strip()
     
     # 1. Validate VietnamPlus URL domain
-    if not any(url.startswith(prefix) for prefix in [
-        "https://www.vietnamplus.vn",
-        "http://www.vietnamplus.vn",
-        "https://vietnamplus.vn",
-        "http://vietnamplus.vn"
-    ]):
+    try:
+        parts = urlsplit(url)
+        valid_url = (parts.scheme in ("https", "http") and parts.hostname in ("www.vietnamplus.vn", "vietnamplus.vn")
+                     and not parts.username and not parts.password and not parts.port)
+    except ValueError:
+        valid_url = False
+    if not valid_url:
         raise HTTPException(status_code=400, detail="Invalid URL. Only VietnamPlus article URLs are supported.")
         
     try:
@@ -205,7 +211,7 @@ def run_batch_render_subprocess(run_js_path: str, base_dir: str):
         print(f"Failed to execute background batch rendering subprocess: {e}")
 
 @app.post("/api/articles/crawl-hot-now")
-async def crawl_hot_now():
+def crawl_hot_now():
     """
     Triggers an immediate scan of VietnamPlus homepage, runs ETL/NLP classification,
     schedules background TS rendering for newly found hot articles, and returns the updated article feed.

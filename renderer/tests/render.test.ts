@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { generatePng } from '../src/satori_render';
 import { uploadBuffer, processUnrenderedArticles, renderSingleArticle } from '../src/cloudinary_uploader';
 
@@ -48,7 +48,12 @@ vi.mock('pg', () => {
 describe('Image Renderer Service Tests', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // 2 × 3 WebP fixture exercises dimension detection without an external image host.
+    const image = Buffer.from("UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoCAAMAAgA0JaQAA3AA/vuUAAA=", "base64");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(image, {headers: {"content-type": "image/webp"}})));
   });
+
+  afterEach(() => vi.unstubAllGlobals());
 
   it('should generate a valid PNG buffer from article details', async () => {
     const article = {
@@ -69,7 +74,7 @@ describe('Image Renderer Service Tests', () => {
       title: 'Bản tin khoa học công nghệ',
       summary: 'Tóm tắt bài viết về khoa học công nghệ.',
       category: 'khoa-hoc',
-      thumbnail_url: 'https://www.gstatic.com/webp/gallery/1.webp',
+      thumbnail_url: 'https://example.test/portrait.webp',
       hot_score: 95,
       published_at: '2026-06-24T00:00:00+07:00'
     };
@@ -94,7 +99,7 @@ describe('Image Renderer Service Tests', () => {
           title: 'Tin nóng chính trị',
           summary: 'Nội dung tóm tắt.',
           category: 'chinh-tri',
-          thumbnail_url: 'https://example.com/thumb.jpg',
+          thumbnail_url: null,
           hot_score: 90,
           published_at: new Date('2026-06-24T00:00:00+07:00')
         }
@@ -133,7 +138,7 @@ describe('Image Renderer Service Tests', () => {
           title: 'Single article title',
           summary: 'Single article summary',
           category: 'the-gioi',
-          thumbnail_url: 'https://example.com/thumb.jpg',
+          thumbnail_url: null,
           hot_score: 75,
           published_at: new Date('2026-06-24T00:00:00+07:00')
         }
@@ -179,7 +184,7 @@ describe('Image Renderer Service Tests', () => {
       title: 'Bản tin dọc tỷ lệ điện thoại',
       summary: 'Tóm tắt bài viết dọc.',
       category: 'xa-hoi',
-      thumbnail_url: 'https://media.vietnamplus.vn/images/c14f6479e83e315b4cf3a2906cc6a51e3c37f9d55f3f504114a539a2aab2560704e019a05d109d4c134b78b442229e3f16c5cc5921fb4575f6de0799618bca594f9efb0c8972265f49d8f86164867992/ttxvn-chim-ve-ho-guom-1-8679.jpg.webp',
+      thumbnail_url: 'https://example.test/portrait.webp',
       hot_score: 80,
       published_at: '2026-06-24T00:00:00+07:00'
     };
