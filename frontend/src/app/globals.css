@@ -70,7 +70,7 @@ body:has(.reader) { overflow-x: clip; }
 .story[data-swipe] { touch-action: pan-y pinch-zoom; }
 @media (prefers-reduced-motion: no-preference) {
   .story[data-swipe] { transition: transform 150ms ease-out; }
-  .story[data-dragging] { transition: none; }
+  .story[data-dragging] { transition: none; will-change: transform; }
 }
 @media (max-width: 64rem) {
   .story { grid-template-columns: minmax(0, 42fr) minmax(0, 58fr); }
@@ -107,7 +107,7 @@ body:has(.reader) { overflow-x: clip; }
   .reader {
     --gutter: clamp(12px, 4vw, 32px);
     --photo-height: min(45svh, 29rem);
-    width: min(100%, 48rem); height: 100svh; min-height: 0; margin: 0 auto;
+    width: min(100%, 48rem); height: 100svh; height: 100dvh; min-height: 0; margin: 0 auto;
     padding-inline: var(--gutter); padding-bottom: env(safe-area-inset-bottom); background: #fff; align-content: start;
     /* Reserve the copy and source link first. Only the photo row gives up space. */
     grid-template-columns: minmax(0, 1fr);
@@ -132,11 +132,9 @@ body:has(.reader) { overflow-x: clip; }
     display: flex;
     max-height: var(--photo-height); background: #f3f1ed;
   }
-  .story-photo { flex: 1; display: flex; }
-  .story-photo img {
-    position: static; display: block; width: 100%; height: auto;
-    min-height: 0; max-height: var(--photo-height); align-self: stretch;
-  }
+  /* Reserve a stable photo slot before the next image decodes. */
+  .visual:has(.story-photo) { aspect-ratio: 16 / 10; }
+  .story-photo { flex: 1; }
   .photo-unavailable { width: 100%; height: min(23svh, 145px); max-height: 100%; }
   .story-copy { width: 100%; padding: clamp(10px, 1.8svh, 17px) 0 0; }
   .source-stamp { font-size: 12px; margin-bottom: 4px; }

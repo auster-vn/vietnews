@@ -43,16 +43,20 @@ export function readerUrl(filters: Partial<Filters>, story?: string) {
   return "/?" + params.toString();
 }
 
-export function selectStory(articles: Story[], filters: Filters, id?: string) {
+export function filterStories(articles: Story[], filters: Filters) {
   const edition = articles.filter(item => item.language === filters.language && (!filters.source || item.source === filters.source));
   const query = filters.q.normalize("NFC").trim().toLowerCase();
   const matches = edition.filter(item => (!filters.category || item.category === filters.category) &&
     (item.title + " " + item.summary).normalize("NFC").toLowerCase().includes(query));
+  const availableCategories = [...new Set(edition.map(item => item.category))].filter(key => categories[key]);
+  return {matches, availableCategories};
+}
+
+export function selectCard(matches: Story[], filters: Filters, id?: string) {
   const index = Math.max(0, matches.findIndex(item => item.id === id));
   return {
-    story: matches[index] || null,
+    story: matches[index] || null, nextStory: matches[index + 1] || null,
     previousUrl: index > 0 ? readerUrl(filters, matches[index - 1].id) : null,
     nextUrl: index + 1 < matches.length ? readerUrl(filters, matches[index + 1].id) : null,
-    availableCategories: [...new Set(edition.map(item => item.category))].filter(key => categories[key]),
   };
 }

@@ -1,4 +1,5 @@
 """Publisher-owned RSS feeds. One HTTP request supplies a batch of headlines."""
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
@@ -68,6 +69,8 @@ def publication_time(raw: str, language: str) -> datetime:
 
 def parse_feed(xml: bytes, source: Source, limit: int | None, now: datetime) -> list[dict]:
     root = ElementTree.fromstring(xml)
+    if root.tag.rsplit("}", 1)[-1].lower() not in ("rss", "rdf"):
+        raise ValueError("Expected RSS or RDF")
     articles = {}
     for item in root.iterfind(".//{*}item"):
         title = (item.findtext("{*}title") or "").strip()
@@ -91,16 +94,22 @@ def parse_feed(xml: bytes, source: Source, limit: int | None, now: datetime) -> 
                 image = photo.attributes.get("data-src") or photo.attributes.get("src") or ""
         image = urljoin(url, image.strip()) if image.strip() else ""
         category = (item.findtext("{*}category") or "").strip().casefold()
+        plain_title = " ".join(unicodedata.normalize("NFC", title).split())
         articles[url] = {
             "source_url": url, "source": source.id, "language": source.language,
-            "title": title, "summary": feed_text(description, publisher_paragraphs=source.id == "vietnamplus"),
+            "title": plain_title, "summary": feed_text(description, publisher_paragraphs=source.id == "vietnamplus"),
             "published_at": published.isoformat(), "thumbnail_url": image if image.startswith("https://") else None,
             "category": "the-gioi" if source.language == "en" else CATEGORIES.get(category, "other"),
         }
     return sorted(articles.values(), key=lambda article: article["published_at"], reverse=True)[:limit]
 
 
-def fetch_feed(client: httpx.Client, source: Source, limit: int | None) -> list[dict]:
-    response = client.get(source.feed_url)
-    response.raise_for_status()
-    return parse_feed(response.content, source, limit, datetime.now(timezone.utc))
+def fetch_feed(client: httpx.Client, source: Source) -> bytes:
+    with client.stream("GET", source.feed_url) as response:
+        response.raise_for_status()
+        body = bytearray()
+        for chunk in response.iter_bytes():
+            body.extend(chunk)
+            if len(body) > 4_000_000:
+                raise ValueError("Feed exceeds size limit")
+    return bytes(body)

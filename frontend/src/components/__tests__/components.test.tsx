@@ -5,10 +5,13 @@ import Banner, { Article } from '../Banner';
 import NewsFeed from '../NewsFeed';
 import CrawlForm from '../CrawlForm';
 import MainFeed from '../MainFeed';
-import {selectStory, storyBrief, type Filters} from '../../lib/reader';
+import {filterStories, selectCard, storyBrief, type Filters, type Story} from '../../lib/reader';
 
-const router = vi.hoisted(() => ({push: vi.fn(), prefetch: vi.fn()}));
-vi.mock('next/navigation', () => ({useRouter: () => router}));
+const navigate = vi.fn();
+function selectStory(articles: Story[], filters: Filters, id?: string) {
+  const {matches, availableCategories} = filterStories(articles, filters);
+  return {...selectCard(matches, filters, id), availableCategories};
+}
 
 const mockArticles: Article[] = [
   {
@@ -148,7 +151,7 @@ describe('Frontend Components Tests', () => {
   const prepared = english.map(story => ({...story, reader_intro: "Complete introduction", reader_image: "https://cdn.example.test/cover.jpg"}));
 
   it('renders the prepared briefing with a photo and an explicit link to the full story', () => {
-    render(<MainFeed filters={filters} sources={sources} {...selectStory(prepared, filters)} failed={false}/>);
+    render(<MainFeed onNavigate={navigate} filters={filters} sources={sources} {...selectStory(prepared, filters)} failed={false}/>);
     expect(screen.getAllByRole('article')).toHaveLength(1);
     expect(screen.getByRole('heading', {name: english[0].title})).toBeDefined();
     expect(screen.getByRole('img').getAttribute('src')).toBe(prepared[0].reader_image);
@@ -186,9 +189,9 @@ describe('Frontend Components Tests', () => {
     vi.stubGlobal('matchMedia', () => ({matches: true}));
     try {
       const stories = [...prepared, {...prepared[0], id: '3'}];
-      render(<MainFeed filters={filters} sources={sources} {...selectStory(stories, filters, '2')} failed={false}/>);
+      render(<MainFeed onNavigate={navigate} filters={filters} sources={sources} {...selectStory(stories, filters, '2')} failed={false}/>);
       const article = screen.getByRole('article');
-      router.push.mockClear();
+      navigate.mockClear();
       const point = (x: number, y: number) => ({identifier: 1, clientX: x, clientY: y});
       const swipe = (from: number, to: number, dy = 0, target = article) => {
         fireEvent.touchStart(target, {touches: [point(from, 140)]});
@@ -207,15 +210,15 @@ describe('Frontend Components Tests', () => {
       fireEvent.touchStart(article, {touches: [point(250, 140)]});
       fireEvent.touchCancel(article);
       fireEvent.touchEnd(article, {touches: [], changedTouches: [point(80, 140)]});
-      expect(router.push.mock.calls).toEqual([['/?language=en&story=3'], ['/?language=en&story=1']]);
+      expect(navigate.mock.calls).toEqual([['/?language=en&story=3'], ['/?language=en&story=1']]);
       fireEvent.keyDown(window, {key: 'ArrowRight'});
-      expect(router.push).toHaveBeenCalledTimes(3);
-      expect(router.push).toHaveBeenLastCalledWith('/?language=en&story=3');
+      expect(navigate).toHaveBeenCalledTimes(3);
+      expect(navigate).toHaveBeenLastCalledWith('/?language=en&story=3');
     } finally { vi.unstubAllGlobals(); }
   });
 
   it('falls back to the feed photo and complete stored text when the publisher is unavailable', () => {
-    render(<MainFeed filters={filters} sources={sources} {...selectStory(english, filters)} failed={false}/>);
+    render(<MainFeed onNavigate={navigate} filters={filters} sources={sources} {...selectStory(english, filters)} failed={false}/>);
     expect(screen.getByText(english[0].summary)).toBeDefined();
     const image = screen.getByRole('img');
     expect(new URL(image.getAttribute('src')!, 'http://localhost').searchParams.get('url')).toBe(english[0].thumbnail_url);

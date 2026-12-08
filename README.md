@@ -12,44 +12,38 @@
 ---
 
 ## 📖 Introduction
-VietNews is a chronological news reader. The Vietnamese edition includes VietnamPlus, VnExpress and Tuổi Trẻ. The English world edition includes BBC News and DW. Select a publisher and read one story at a time. Each screen shows a photo, headline, short briefing and an explicit link to read the full article at its publisher. Use the arrow controls or left/right keys to turn the page. Each story has a shareable URL.
+VietNews is a chronological news reader. The Vietnamese edition includes VietnamPlus, VnExpress and Tuổi Trẻ. The English world edition includes BBC News and DW. Select a publisher and read one story at a time. Each screen shows a photo, headline, short briefing and an explicit link to read the full article at its publisher. Swipe the story, use the left/right keys, or open the options menu to turn the page. Each story has a shareable URL.
 
-### How updates work
+### Ingestion and reading
 
-- The backend reads publisher RSS feeds at startup and every 20 minutes while the service is running. Up to four feeds are fetched concurrently. A failed feed can retry at the next refresh.
-- The pipeline normalizes publication times and tracking URLs, then inserts one batch per publisher. A unique URL constraint prevents duplicate rows on retries. Recent headlines are available immediately through the API, independently of image rendering.
-- `GET /api/sources` lists publisher IDs and languages. For example, `GET /api/articles?language=en&source=bbc&limit=20` returns the newest BBC items from the last three days.
-- The existing GET/POST `/internal/crawl` trigger accepts the same token and returns immediately. Its worker ingests every available RSS item within the three-day window, then collects and stores the public article text and image for pending items across all five sources. Completed records are reused, and incomplete records are eligible for another attempt after one hour. The reader loads saved metadata and falls back to the feed during collection.
-- The existing image renderer and VietnamPlus on-demand tool remain accessible at `/cong-cu`.
+| Layer | Storage and purpose |
+| --- | --- |
+| Bronze | `bronze.inputs` keeps compressed original RSS and publisher HTML, URL, capture time and SHA-256. Consecutive identical feeds reuse one snapshot. Invalid XML is retained as rejected. |
+| Silver | `silver.articles` exposes normalized articles with stable UUIDs and canonical URLs. Its underlying table is `public.articles`, shared with the renderer. Feed changes, editorial paragraphs, original photos and capture IDs are recorded here. Existing articles keep their IDs. |
+| Gold | `gold.reader_cards` projects the last three days of news for the public feed. It chooses the editorial lead and photo, then falls back to RSS and the existing rendered graphic. Reads see committed Silver changes immediately. |
+
+At startup and every 20 minutes the service fetches up to four publisher feeds concurrently. It commits each raw RSS snapshot before parsing. PostgreSQL serializes promotion by publisher and commits the article batch and its checkpoint together. The next crawl retries interrupted batches even if a publisher is down. Detail workers checkpoint separately so the feed can publish headlines while a page is unavailable. A retry can recover an already archived page. Completed and rejected inputs expire after three days. Pending inputs survive cleanup.
+
+The existing GET/POST `/internal/crawl` endpoint accepts the same credential and responds immediately. `GET /api/pipeline/status` returns counts and latest capture times by publisher, kind and state, plus Silver and Gold totals. To replay a retained feed offline, run `python -m backend.src.etl.replay SNAPSHOT_ID` from the repository root. Find IDs in `bronze.inputs` where `kind='feed'`. Replaying an older snapshot preserves newer feed edits. Original bytes collected before the archive was introduced cannot be reconstructed.
+
+Without Neon, the renderer and Silver use `vietnews.json`, Bronze uses a SQLite file beside it and the API applies the Gold projection locally. To test the actual SQL migration, set `VIETNEWS_TEST_DATABASE_URL` to a disposable PostgreSQL database when running the backend tests.
+
+The reader loads a window of up to 100 compact cards for the selected language, publisher and filters. It switches cards in that window locally, updates the shareable URL and prepares the next photo when data saving is off. `GET /api/sources`, `GET /api/articles` and the on-demand rendering tool at `/cong-cu` remain available.
 
 ---
 
 ## 📐 System Architecture
 
-The following diagram illustrates how data flows from the scraper, through the database layers and the image renderer, to the user's dashboard.
-
 ```mermaid
-graph TD
-    %% Scraper & Pipeline%%
-    VP[Publisher RSS feeds] -->|Headlines and summaries| ETL[Python ETL]
-    ETL -->|Calculate Hot Score| DB[(Neon PostgreSQL)]
-    
-    %% Renderer %%
-    DB -->|Fetch Unrendered Articles| Render[Node.js Satori Renderer]
-    Render -->|Render JSX to PNG| Cloudinary[Cloudinary CDN]
-    Cloudinary -->|Save Image URL| DB
-    
-    %% API & Clients %%
-    DB -->|Data Endpoint| API[FastAPI Gateway]
-    API -->|Fetch JSON Feed| Next[Next.js Client]
-    
-    classDef main fill:#3b82f6,stroke:#1d4ed8,color:#fff;
-    classDef storage fill:#10b981,stroke:#047857,color:#fff;
-    classDef client fill:#8b5cf6,stroke:#6d28d9,color:#fff;
-    
-    class ETL,Render main;
-    class DB,Cloudinary storage;
-    class Next client;
+flowchart TD
+    F[Publisher RSS] --> B[(Bronze inputs)]
+    P[Publisher HTML] --> B
+    B --> S[(Silver articles)]
+    S --> R[Image renderer]
+    R --> S
+    S --> G[Gold reader cards]
+    G --> A[Articles API]
+    A --> D[Single-story reader]
 ```
 
 ---

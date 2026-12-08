@@ -64,3 +64,6 @@ Thumbs.db
 
 # Agent and workspace files
 .agents/
+
+# Local raw ingestion log
+*.bronze.sqlite3*

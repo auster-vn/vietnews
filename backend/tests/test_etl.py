@@ -56,19 +56,18 @@ def test_calculate_hot_score_clamped():
 
 def test_run_retries_and_isolates_failed_publisher(mocker, tmp_path):
     from backend.src.db.neon import JSONDBClient
-    from xml.etree.ElementTree import ParseError
 
     client = JSONDBClient()
     client.file_path = str(tmp_path / "articles.json")
     client._init_db()
     pipeline = ETLPipeline()
     pipeline.db_client = client
-    def fetch(_, source, limit):
+    date = datetime.now(timezone.utc).isoformat()
+    def fetch(_, source):
         if source.id == "bbc":
-            raise ParseError("bad XML")
-        return [{"source_url": "https://" + source.domains[0] + "/story", "source": source.id,
-                 "language": source.language, "category": "other", "title": "Title", "summary": "",
-                 "published_at": datetime.now(timezone.utc).isoformat(), "thumbnail_url": None}]
+            return b"<invalid"
+        return (f"<rss><item><title>Title</title><link>https://{source.domains[0]}/story</link>"
+                f"<pubDate>{date}</pubDate></item></rss>").encode()
     mocker.patch("backend.src.etl.pipeline.fetch_feed", side_effect=fetch)
     mocker.patch("backend.src.etl.pipeline.httpx.Client")
     mocker.patch("backend.src.etl.pipeline.read_publisher_page", return_value={"intro": "Intro", "blocks": [{"kind": "paragraph", "text": "Content"}], "image": "https://example.com/photo.jpg", "image_alt": "", "image_source": "article"})
