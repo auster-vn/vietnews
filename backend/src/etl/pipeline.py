@@ -64,7 +64,11 @@ class ETLPipeline:
             try:
                 page = read_publisher_page(client, source, article["source_url"])
                 detail = {"intro": "", "image": "", "image_alt": "", "blocks": [], **(article.get("reader_detail") or {})}
-                detail.update({key: value for key, value in page.items() if value})
+                detail.update({key: page[key] for key in ("intro", "blocks") if page[key]})
+                # A later partial page need not replace a previously verified article photo.
+                if page["image"] and (page["image_source"] == "article" or detail.get("image_source") != "article"):
+                    detail.update({key: page[key] for key in ("image", "image_alt", "image_source")})
+                detail.setdefault("image_source", "legacy" if detail["image"] else "none")
                 if detail.get("blocks"):
                     if not detail.get("intro"):
                         detail["intro"] = next((b["text"] for b in detail["blocks"] if b["kind"] == "paragraph"), "")
@@ -72,7 +76,9 @@ class ETLPipeline:
                         due = None
             except (httpx.HTTPError, ValueError) as error:
                 logger.info("Retrying %s article %s later: %s", source.id, article["id"], type(error).__name__)
-            results.append((article["id"], detail if detail and any(detail.values()) else None, due, article.get("reader_due_at")))
+            if detail and not (detail["intro"] or detail["blocks"] or detail["image"]):
+                detail = None
+            results.append((article["id"], detail, due, article.get("reader_due_at")))
             if index == 0 or len(results) == 8:
                 self.db_client.save_reader_results(results)
                 results.clear()

@@ -82,7 +82,10 @@ class JSONDBClient:
             if row.get("source", "vietnamplus") != source:
                 continue
             due = row.get("reader_due_at", "")
-            if due is None or (due and datetime.fromisoformat(due) > now):
+            # Completed rows from the previous extractor have no photo provenance.
+            if due is None and "image_source" in (row.get("reader_detail") or {}):
+                continue
+            if due and datetime.fromisoformat(due) > now:
                 continue
             try:
                 published = datetime.fromisoformat(row["published_at"])
@@ -100,6 +103,8 @@ class JSONDBClient:
             if row["id"] in updates:
                 detail, due, previous_due = updates[row["id"]]
                 if row.get("reader_due_at") != previous_due:
+                    continue
+                if previous_due is None and "image_source" in (row.get("reader_detail") or {}):
                     continue
                 if detail:
                     row["reader_detail"] = detail
@@ -299,7 +304,9 @@ class NeonDBClient:
             with conn.cursor() as cursor:
                 cursor.execute("""
                     SELECT id, source_url, thumbnail_url, reader_detail, reader_due_at
-                    FROM articles WHERE source = %s AND reader_due_at <= NOW()
+                    FROM articles WHERE source = %s
+                      AND (reader_due_at <= NOW() OR (reader_due_at IS NULL
+                           AND NOT (COALESCE(reader_detail, '{}'::jsonb) ? 'image_source')))
                       AND published_at BETWEEN NOW() - INTERVAL '3 days' AND NOW()
                     ORDER BY published_at DESC
                 """, (source,))
@@ -320,7 +327,8 @@ class NeonDBClient:
                     UPDATE articles AS a SET reader_detail = COALESCE(v.detail, a.reader_detail),
                                              reader_due_at = v.due
                     FROM (VALUES %s) AS v(id, detail, due, previous_due)
-                    WHERE a.id = v.id AND a.reader_due_at = v.previous_due
+                    WHERE a.id = v.id AND a.reader_due_at IS NOT DISTINCT FROM v.previous_due
+                      AND (v.previous_due IS NOT NULL OR NOT (COALESCE(a.reader_detail, '{}'::jsonb) ? 'image_source'))
                 """, values, template="(%s::uuid,%s::jsonb,%s::timestamptz,%s::timestamptz)")
         finally:
             conn.close()
