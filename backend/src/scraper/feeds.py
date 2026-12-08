@@ -93,7 +93,7 @@ def parse_feed(xml: bytes, source: Source, limit: int | None, now: datetime) -> 
         category = (item.findtext("{*}category") or "").strip().casefold()
         articles[url] = {
             "source_url": url, "source": source.id, "language": source.language,
-            "title": title, "summary": feed_text(description),
+            "title": title, "summary": feed_text(description, publisher_paragraphs=source.id == "vietnamplus"),
             "published_at": published.isoformat(), "thumbnail_url": image if image.startswith("https://") else None,
             "category": "the-gioi" if source.language == "en" else CATEGORIES.get(category, "other"),
         }

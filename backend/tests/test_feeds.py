@@ -35,9 +35,11 @@ def test_vietnamplus_uses_article_link_after_atom_metadata():
       <atom:link href="https://www.vietnamplus.vn/rss/home.rss"/>
       <link>{article}</link><title>Tiêu đề</title><category>Kinh tế</category>
       <pubDate>Tue, 08 Dec 2026 09:00:00 +07:00</pubDate>
+      <description><![CDATA[<p>Đoạn đầu.</p><p>Đoạn kế tiếp.</p><ul><li><a href="/khac">Tin liên quan</a></li></ul>]]></description>
     </item></channel></rss>"""
     row, = parse_feed(xml.encode(), SOURCES[0], 10, NOW)
     assert (row["source_url"], row["category"]) == (article, "kinh-te")
+    assert row["summary"] == "Đoạn đầu. Đoạn kế tiếp."
 
 
 
