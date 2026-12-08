@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import SwipeStory from "./SwipeStory";
 import { canOptimizeImage } from "../../image-hosts.mjs";
 import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, Globe2, ListFilter, Newspaper, Search } from "lucide-react";
 import { categories, readerUrl, storyBrief, type Filters, type NewsSource, type Story } from "@/lib/reader";
@@ -26,7 +27,7 @@ function StoryPhoto({ story, publisher }: { story: Story; publisher: string }) {
   if (!current) return <figure className="photo-unavailable"><Newspaper aria-hidden="true" strokeWidth={1.3}/>
     <figcaption>Bìa minh họa · {publisher}</figcaption></figure>;
   return <figure className="story-photo"><Image key={index} ref={ref} src={current.url} width={1200} height={750}
-    sizes="(orientation: portrait) and (max-width: 700px) calc(100vw - 32px), (max-width: 640px) 38vw, (max-width: 820px) 44vw, (max-width: 1168px) 52vw, 582px" loading="eager" fetchPriority="high"
+    sizes="(width < 34rem) 92vw, (width < 60rem) and (max-aspect-ratio: 11/10) min(92vw, 44rem), (width < 43rem) and (height >= 32rem) 92vw, (width <= 70rem) and (max-aspect-ratio: 4/5) min(92vw, 50rem), (width < 64rem) 42vw, (width < 80rem) 51vw, 620px" loading="eager" fetchPriority="high"
     unoptimized={current.direct} referrerPolicy="no-referrer" onError={() => setIndex(index + 1)}
     alt={current.url === story.reader_image && story.reader_image_alt ? story.reader_image_alt : `Hình trong bản tin của ${publisher}`}/></figure>;
 }
@@ -95,7 +96,7 @@ export default function MainFeed({ filters, sources, story, failed, missingStory
         </div>
       </header>
       {story ? <>
-        <article key={story.id} className="story" lang={language}>
+        <SwipeStory id={story.id} lang={language} previous={previous} next={next} canNavigate={Boolean(previousUrl || nextUrl)}>
           <div className="visual">
             <StoryPhoto story={story} publisher={publisher}/>
           </div>
@@ -111,11 +112,13 @@ export default function MainFeed({ filters, sources, story, failed, missingStory
             <a className="read-original" href={story.source_url} target="_blank" rel="noopener noreferrer" lang="vi">
               Đọc chi tiết <ArrowUpRight size={16}/></a>
           </footer>
-        </article>
+        </SwipeStory>
         <nav className="pager" aria-label="Chuyển bản tin">
           {previousUrl ? <Link ref={previous} href={previousUrl} aria-label="Tin trước" prefetch><ArrowLeft size={18}/> Tin trước</Link>
             : <button disabled aria-label="Tin trước"><ArrowLeft size={18}/> Tin trước</button>}
-          <span aria-live="polite">Tin {position} / {count}</span>
+          <div className="pager-status"><span aria-live="polite">Tin {position} / {count}</span>
+            {(previousUrl || nextUrl) && <small className="swipe-hint">Vuốt ngang</small>}
+          </div>
           {nextUrl ? <Link ref={next} href={nextUrl} aria-label="Tin tiếp theo" prefetch>Tin tiếp <ArrowRight size={18}/></Link>
             : <button disabled aria-label="Tin tiếp theo">Tin tiếp <ArrowRight size={18}/></button>}
         </nav>
