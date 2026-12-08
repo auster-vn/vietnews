@@ -23,6 +23,47 @@ LEAD = {
 }
 
 
+# Search the lead image before body figures. Related-story lists also contain
+# figures, so each selector is restricted to the publisher's editorial markup.
+PHOTOS = {
+    "vietnamplus": (".article__avatar img", ".article__body > figure img, .article__body img.cms-photo"),
+    "tuoitre": (".detail-cover img", ".detail-content > figure img, .detail-content img[rel=lightbox]"),
+    "vnexpress": (".fck_detail .fig-picture img, .fck_detail figure img",),
+    "bbc": ("article figure picture img, article [data-component=image-block] img",),
+    "dw": ("article > .content-area > figure img", "article .rich-text figure img"),
+}
+
+
+def image_url(raw: str | None, article_url: str) -> str:
+    if not raw or not raw.strip():
+        return ""
+    try:
+        absolute = urljoin(article_url, raw.strip())
+        parts = urlsplit(absolute)
+        return absolute if parts.scheme == "https" and parts.hostname else ""
+    except ValueError:
+        return ""
+
+
+def article_photo(document: HTMLParser, source: str, url: str) -> dict:
+    for selector in PHOTOS[source]:
+        for node in document.css(selector):
+            attrs = node.attributes
+            for key in ("data-original", "data-src", "src"):
+                photo = image_url(attrs.get(key), url)
+                if photo:
+                    return {"image": photo, "image_alt": plain(attrs.get("alt") or ""), "image_source": "article"}
+
+    for attr, key in (("property", "og:image"), ("name", "twitter:image")):
+        node = document.css_first(f'meta[{attr}="{key}"]')
+        photo = image_url(node.attributes.get("content"), url) if node else ""
+        if photo:
+            alt = document.css_first(f'meta[{attr}="{key}:alt"]')
+            return {"image": photo, "image_alt": plain(alt.attributes.get("content") or "") if alt else "",
+                    "image_source": "metadata"}
+    return {"image": "", "image_alt": "", "image_source": "none"}
+
+
 def plain(text: str) -> str:
     return unicodedata.normalize("NFC", " ".join(text.split()))
 
@@ -35,15 +76,6 @@ def article_detail(html: bytes, source: str, url: str) -> dict:
 
     lead = document.css_first(LEAD[source])
     intro = plain(lead.text() if lead else "") or plain(meta('meta[property="og:description"]') or meta('meta[name="description"]'))
-    raw_image = meta('meta[property="og:image"]') or meta('meta[name="twitter:image"]')
-    if not raw_image:
-        image = document.css_first(".cms-body img, .detail-content img, .fck_detail img, article figure img")
-        if image:
-            raw_image = image.attributes.get("data-src") or image.attributes.get("src") or ""
-    image_url = urljoin(url, raw_image) if raw_image else ""
-    # Never render markup from a publisher or fetch publisher-supplied image URLs on the backend.
-    if urlsplit(image_url).scheme != "https":
-        image_url = ""
     seen = {intro, ""}
     blocks = []
     for node in document.css(BODY[source]):
@@ -51,7 +83,7 @@ def article_detail(html: bytes, source: str, url: str) -> dict:
         if text not in seen:
             blocks.append({"kind": "heading" if node.tag.startswith("h") else "paragraph", "text": text})
             seen.add(text)
-    return {"intro": intro, "blocks": blocks, "image": image_url, "image_alt": plain(meta('meta[property="og:image:alt"]'))}
+    return {"intro": intro, "blocks": blocks, **article_photo(document, source, url)}
 
 
 def fetch_detail(article: dict) -> dict:

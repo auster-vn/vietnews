@@ -29,6 +29,14 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
   const [sources, articles] = await Promise.all([
     readApi<NewsSource[]>("/api/sources", 3600), readApi<Story[]>(`/api/articles?${query}`, 60),
   ]);
-  const selected = selectStory(articles || [], filters, string(params.story));
-  return <MainFeed filters={filters} sources={sources || []} {...selected} failed={articles === null}/>;
+  const storyId = string(params.story).toLowerCase();
+  let page = articles;
+  if (storyId && articles && !articles.some(article => article.id === storyId)) {
+    const validId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(storyId);
+    query.set("around", storyId);
+    page = validId ? await readApi<Story[]>(`/api/articles?${query}`, 60) : [];
+  }
+  const selected = selectStory(page || [], filters, storyId);
+  return <MainFeed filters={filters} sources={sources || []} {...selected} failed={page === null}
+    missingStory={Boolean(storyId && page && !page.length)}/>;
 }

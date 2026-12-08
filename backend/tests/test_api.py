@@ -301,3 +301,24 @@ def test_existing_cron_collects_every_recent_item_and_resumes_missing_details(cl
     assert client.post("/internal/crawl", headers={"X-Cron-Token": "fixture-token"}).json() == {"status": "ok"}
     assert len(requests) == 29 and requests[-1] == retry["source_url"]
     assert all(row["reader_due_at"] is None for row in db._read())
+
+
+
+def test_shared_story_opens_its_page_after_newer_articles_arrive(client, mocker, tmp_path):
+    from datetime import datetime, timedelta, timezone
+    from backend.src.db.neon import JSONDBClient
+
+    db = JSONDBClient()
+    db.file_path = str(tmp_path / "shared.json")
+    db._init_db()
+    now = datetime.now(timezone.utc)
+    db.insert_feed_articles([{"title": f"Story {i}", "source": "vietnamplus", "language": "vi",
+                              "category": "other", "summary": "", "source_url": f"https://www.vietnamplus.vn/{i}",
+                              "published_at": (now - timedelta(minutes=i)).isoformat()} for i in range(110)])
+    mocker.patch("backend.src.api.main.db_client", db)
+    shared = db._read()[103]
+    assert all(r["id"] != shared["id"] for r in client.get("/api/articles?language=vi&limit=100").json())
+    params = {"language": "vi", "limit": 100, "around": shared["id"]}
+    page = client.get("/api/articles", params=params).json()
+    assert len(page) == 10 and page[3]["id"] == shared["id"]
+    assert client.get("/api/articles", params={**params, "language": "en"}).json() == []

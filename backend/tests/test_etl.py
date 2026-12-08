@@ -71,7 +71,39 @@ def test_run_retries_and_isolates_failed_publisher(mocker, tmp_path):
                  "published_at": datetime.now(timezone.utc).isoformat(), "thumbnail_url": None}]
     mocker.patch("backend.src.etl.pipeline.fetch_feed", side_effect=fetch)
     mocker.patch("backend.src.etl.pipeline.httpx.Client")
-    mocker.patch("backend.src.etl.pipeline.read_publisher_page", return_value={"intro": "Intro", "blocks": [{"kind": "paragraph", "text": "Content"}], "image": "https://example.com/photo.jpg", "image_alt": ""})
+    mocker.patch("backend.src.etl.pipeline.read_publisher_page", return_value={"intro": "Intro", "blocks": [{"kind": "paragraph", "text": "Content"}], "image": "https://example.com/photo.jpg", "image_alt": "", "image_source": "article"})
     assert pipeline.run() == 4
     assert pipeline.run() == 0
     assert [row["source"] for row in client.get_articles(language="en")] == ["dw"]
+
+
+
+def test_completed_legacy_photo_is_refetched_once_and_a_stale_worker_cannot_replace_it(tmp_path, mocker):
+    from backend.src.db.neon import JSONDBClient
+    from backend.src.scraper.feeds import SOURCES
+
+    db = JSONDBClient()
+    db.file_path = str(tmp_path / "legacy.json")
+    old = {"intro": "Lead", "blocks": [{"kind": "paragraph", "text": "Body"}],
+           "image": "https://media.vietnamplus.vn/crop.webp", "image_alt": "Preview"}
+    db._write([{"id": "one", "source": "vietnamplus", "source_url": "https://www.vietnamplus.vn/weather.vnp",
+                "published_at": datetime.now(timezone.utc).isoformat(), "reader_detail": old, "reader_due_at": None}])
+    fetch = mocker.patch("backend.src.etl.pipeline.read_publisher_page", return_value={
+        **old, "image": "https://media.vietnamplus.vn/full.avif", "image_alt": "", "image_source": "article"})
+    worker = ETLPipeline()
+    worker.db_client = db
+    worker._collect_details(None, SOURCES[0])
+    worker._collect_details(None, SOURCES[0])
+    fetch.assert_called_once()
+    db.save_reader_results([("one", old, None, None)])
+    assert db.get_article_by_id("one")["reader_detail"] == fetch.return_value
+
+    # A later refresh may only see social metadata. Keep the verified photo and its own alt.
+    row = db.get_article_by_id("one")
+    row["reader_due_at"] = row["published_at"]
+    db._write([row])
+    fetch.return_value = {**old, "intro": "Updated lead", "image_source": "metadata"}
+    worker._collect_details(None, SOURCES[0])
+    saved = db.get_article_by_id("one")["reader_detail"]
+    assert (saved["image"], saved["image_alt"], saved["intro"]) == (
+        "https://media.vietnamplus.vn/full.avif", "", "Updated lead")

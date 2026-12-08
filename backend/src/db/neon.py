@@ -82,7 +82,10 @@ class JSONDBClient:
             if row.get("source", "vietnamplus") != source:
                 continue
             due = row.get("reader_due_at", "")
-            if due is None or (due and datetime.fromisoformat(due) > now):
+            # Completed rows from the previous extractor have no photo provenance.
+            if due is None and "image_source" in (row.get("reader_detail") or {}):
+                continue
+            if due and datetime.fromisoformat(due) > now:
                 continue
             try:
                 published = datetime.fromisoformat(row["published_at"])
@@ -100,6 +103,8 @@ class JSONDBClient:
             if row["id"] in updates:
                 detail, due, previous_due = updates[row["id"]]
                 if row.get("reader_due_at") != previous_due:
+                    continue
+                if previous_due is None and "image_source" in (row.get("reader_detail") or {}):
                     continue
                 if detail:
                     row["reader_detail"] = detail
@@ -159,7 +164,7 @@ class JSONDBClient:
         return filtered[:limit]
 
     def get_articles(self, hot: bool = False, category: str = None, limit: int = 20,
-                     language: str = None, source: str = None) -> List[Dict[str, Any]]:
+                     language: str = None, source: str = None, around: str = None) -> List[Dict[str, Any]]:
         data = self._read()
         now = datetime.now(timezone.utc)
         filtered = []
@@ -192,6 +197,12 @@ class JSONDBClient:
             date = datetime.fromisoformat(row["published_at"])
             return (row.get("hot_score", 0) if hot else 0, date.timestamp(), row["id"])
         filtered.sort(key=sort_key, reverse=True)
+        if around:
+            index = next((i for i, row in enumerate(filtered) if row["id"] == around), None)
+            if index is None:
+                return []
+            start = index // limit * limit
+            return filtered[start:start + limit]
         return filtered[:limit]
 
     def get_banner_articles(self) -> List[Dict[str, Any]]:
@@ -299,7 +310,9 @@ class NeonDBClient:
             with conn.cursor() as cursor:
                 cursor.execute("""
                     SELECT id, source_url, thumbnail_url, reader_detail, reader_due_at
-                    FROM articles WHERE source = %s AND reader_due_at <= NOW()
+                    FROM articles WHERE source = %s
+                      AND (reader_due_at <= NOW() OR (reader_due_at IS NULL
+                           AND NOT (COALESCE(reader_detail, '{}'::jsonb) ? 'image_source')))
                       AND published_at BETWEEN NOW() - INTERVAL '3 days' AND NOW()
                     ORDER BY published_at DESC
                 """, (source,))
@@ -320,7 +333,8 @@ class NeonDBClient:
                     UPDATE articles AS a SET reader_detail = COALESCE(v.detail, a.reader_detail),
                                              reader_due_at = v.due
                     FROM (VALUES %s) AS v(id, detail, due, previous_due)
-                    WHERE a.id = v.id AND a.reader_due_at = v.previous_due
+                    WHERE a.id = v.id AND a.reader_due_at IS NOT DISTINCT FROM v.previous_due
+                      AND (v.previous_due IS NOT NULL OR NOT (COALESCE(a.reader_detail, '{}'::jsonb) ? 'image_source'))
                 """, values, template="(%s::uuid,%s::jsonb,%s::timestamptz,%s::timestamptz)")
         finally:
             conn.close()
@@ -398,9 +412,9 @@ class NeonDBClient:
             conn.close()
 
     def get_articles(self, hot: bool = False, category: str = None, limit: int = 20,
-                     language: str = None, source: str = None) -> List[Dict[str, Any]]:
+                     language: str = None, source: str = None, around: str = None) -> List[Dict[str, Any]]:
         if self.local_client:
-            return self.local_client.get_articles(hot=hot, category=category, limit=limit, language=language, source=source)
+            return self.local_client.get_articles(hot=hot, category=category, limit=limit, language=language, source=source, around=around)
             
         conn = self._get_connection()
         cursor = conn.cursor()
@@ -424,10 +438,23 @@ class NeonDBClient:
                        reader_detail->>'intro', reader_detail->>'image', reader_detail->>'image_alt'
                 FROM articles
             """
-            if conditions:
-                sql += " WHERE " + " AND ".join(conditions)
-            order = "hot_score DESC, " if hot else ""
-            sql += f" ORDER BY {order}published_at DESC, id DESC LIMIT %s"
+            where = " WHERE " + " AND ".join(conditions)
+            order = ("hot_score DESC, " if hot else "") + "published_at DESC, id DESC"
+            if around:
+                # A shared link opens its chronological page within the same edition.
+                sql = f"""
+                    WITH pages AS (
+                        SELECT id, (ROW_NUMBER() OVER (ORDER BY {order}) - 1) / %s AS page
+                        FROM articles {where}
+                    )
+                """ + sql + """
+                    JOIN pages USING (id)
+                    WHERE page = (SELECT page FROM pages WHERE id = %s::uuid)
+                """
+                params = [limit, *params, around]
+            else:
+                sql += where
+            sql += f" ORDER BY {order} LIMIT %s"
             params.append(limit)
             
             cursor.execute(sql, tuple(params))
