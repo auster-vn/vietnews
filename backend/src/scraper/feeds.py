@@ -2,10 +2,11 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 from xml.etree import ElementTree
 
 import httpx
+from selectolax.parser import HTMLParser
 
 from backend.src.etl.cleaner import feed_text
 
@@ -83,10 +84,16 @@ def parse_feed(xml: bytes, source: Source, limit: int | None, now: datetime) -> 
             element = item.find(tag)
             if element is not None and element.get("type", "image/").startswith("image/"):
                 image = element.get("url") or image
+        description = item.findtext("{*}description") or ""
+        if not image and "<img" in description.lower():
+            photo = HTMLParser(description).css_first("img[data-src], img[src]")
+            if photo:
+                image = photo.attributes.get("data-src") or photo.attributes.get("src") or ""
+        image = urljoin(url, image.strip()) if image.strip() else ""
         category = (item.findtext("{*}category") or "").strip().casefold()
         articles[url] = {
             "source_url": url, "source": source.id, "language": source.language,
-            "title": title, "summary": feed_text(item.findtext("{*}description") or ""),
+            "title": title, "summary": feed_text(description),
             "published_at": published.isoformat(), "thumbnail_url": image if image.startswith("https://") else None,
             "category": "the-gioi" if source.language == "en" else CATEGORIES.get(category, "other"),
         }

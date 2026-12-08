@@ -38,3 +38,14 @@ def test_vietnamplus_uses_article_link_after_atom_metadata():
     </item></channel></rss>"""
     row, = parse_feed(xml.encode(), SOURCES[0], 10, NOW)
     assert (row["source_url"], row["category"]) == (article, "kinh-te")
+
+
+
+def test_feed_uses_embedded_photo_before_the_article_is_enriched():
+    xml = """<rss><channel><item><link>https://vnexpress.net/story.html</link>
+      <title>Tiêu đề</title><pubDate>Tue, 08 Dec 2026 09:00:00 +0700</pubDate>
+      <description><![CDATA[<a href="/story.html"><img src="//i1-vnexpress.vnecdn.net/photo.jpg"></a>
+      Đoạn giới thiệu của bài báo.]]></description></item></channel></rss>"""
+    row, = parse_feed(xml.encode(), SOURCES[1], None, NOW)
+    assert row["thumbnail_url"] == "https://i1-vnexpress.vnecdn.net/photo.jpg"
+    assert row["summary"] == "Đoạn giới thiệu của bài báo."
