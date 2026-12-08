@@ -7,6 +7,9 @@ import CrawlForm from '../CrawlForm';
 import MainFeed from '../MainFeed';
 import {selectStory, storyBrief, type Filters} from '../../lib/reader';
 
+const router = vi.hoisted(() => ({push: vi.fn(), prefetch: vi.fn()}));
+vi.mock('next/navigation', () => ({useRouter: () => router}));
+
 const mockArticles: Article[] = [
   {
     id: '1',
@@ -152,8 +155,13 @@ describe('Frontend Components Tests', () => {
     expect(screen.getByText(prepared[0].reader_intro)).toBeDefined();
     expect(screen.getByRole('link', {name: 'Đọc chi tiết'}).getAttribute('href')).toBe(english[0].source_url);
     expect(screen.queryByText(english[1].title)).toBeNull();
-    expect(screen.getByRole('button', {name: 'Tin trước'}).hasAttribute('disabled')).toBe(true);
-    expect(screen.getAllByRole('link', {name: 'Tin tiếp theo'})[0].getAttribute('href')).toContain('story=2');
+    const menu = screen.getByLabelText('Tùy chọn bản tin').closest('details')!;
+    expect(menu.open).toBe(false);
+    expect(menu.querySelector('a[rel="prev"]')).toBeNull();
+    expect(menu.querySelector('a[rel="next"]')?.getAttribute('href')).toContain('story=2');
+    expect(screen.getByRole('article').nextElementSibling).toBeNull();
+    expect(screen.queryByText('Vuốt ngang')).toBeNull();
+    expect(screen.queryByText(/^Tin \d+ \/ \d+$/)).toBeNull();
   });
 
   it('keeps complete sentences in the briefing and avoids repeating the headline', () => {
@@ -180,8 +188,7 @@ describe('Frontend Components Tests', () => {
       const stories = [...prepared, {...prepared[0], id: '3'}];
       render(<MainFeed filters={filters} sources={sources} {...selectStory(stories, filters, '2')} failed={false}/>);
       const article = screen.getByRole('article');
-      const following = vi.spyOn(screen.getByRole('link', {name: 'Tin tiếp theo'}), 'click').mockImplementation(() => {});
-      const preceding = vi.spyOn(screen.getByRole('link', {name: 'Tin trước'}), 'click').mockImplementation(() => {});
+      router.push.mockClear();
       const point = (x: number, y: number) => ({identifier: 1, clientX: x, clientY: y});
       const swipe = (from: number, to: number, dy = 0, target = article) => {
         fireEvent.touchStart(target, {touches: [point(from, 140)]});
@@ -200,8 +207,10 @@ describe('Frontend Components Tests', () => {
       fireEvent.touchStart(article, {touches: [point(250, 140)]});
       fireEvent.touchCancel(article);
       fireEvent.touchEnd(article, {touches: [], changedTouches: [point(80, 140)]});
-      expect(following).toHaveBeenCalledTimes(1);
-      expect(preceding).toHaveBeenCalledTimes(1);
+      expect(router.push.mock.calls).toEqual([['/?language=en&story=3'], ['/?language=en&story=1']]);
+      fireEvent.keyDown(window, {key: 'ArrowRight'});
+      expect(router.push).toHaveBeenCalledTimes(3);
+      expect(router.push).toHaveBeenLastCalledWith('/?language=en&story=3');
     } finally { vi.unstubAllGlobals(); }
   });
 

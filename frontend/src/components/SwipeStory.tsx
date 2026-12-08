@@ -1,9 +1,8 @@
-import { useLayoutEffect, useRef, type ReactNode, type RefObject, type TouchEvent } from "react";
+import { useLayoutEffect, useRef, type ReactNode, type TouchEvent } from "react";
 
-type LinkRef = RefObject<HTMLAnchorElement | null>;
 interface Props {
-  id: string; lang: string; previous: LinkRef; next: LinkRef; children: ReactNode;
-  canNavigate: boolean;
+  id: string; lang: string; previousUrl: string | null; nextUrl: string | null; children: ReactNode;
+  onNavigate: (url: string) => void;
 }
 interface Drag {
   finger: number; x: number; y: number; time: number; width: number; horizontal: boolean; animate: boolean;
@@ -11,7 +10,8 @@ interface Drag {
 
 const allowsMotion = () => !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export default function SwipeStory({ id, lang, previous, next, children, canNavigate }: Props) {
+export default function SwipeStory({ id, lang, previousUrl, nextUrl, children, onNavigate }: Props) {
+  const canNavigate = Boolean(previousUrl || nextUrl);
   const card = useRef<HTMLElement>(null);
   const drag = useRef<Drag | null>(null);
   const arrival = useRef<{ id: string | null; offset: number } | null>(null);
@@ -62,7 +62,7 @@ export default function SwipeStory({ id, lang, previous, next, children, canNavi
       d.horizontal = true;
     }
     if (!d.animate) return;
-    const available = dx < 0 ? next.current : previous.current;
+    const available = dx < 0 ? nextUrl : previousUrl;
     const shift = Math.sign(dx) * Math.min(Math.abs(dx) * (available ? 0.55 : 0.12), d.width * 0.28);
     event.currentTarget.dataset.dragging = "true";
     event.currentTarget.style.transform = `translateX(${shift}px) rotate(${shift / d.width * 6}deg)`;
@@ -79,8 +79,8 @@ export default function SwipeStory({ id, lang, previous, next, children, canNavi
     const distance = Math.abs(dx);
     const flick = distance >= 42 && distance / Math.max(1, event.timeStamp - d.time) >= 0.55;
     if (distance < Math.abs(dy) * 1.4 || (!flick && distance < Math.min(100, Math.max(54, d.width * 0.2)))) return;
-    const link = dx < 0 ? next.current : previous.current;
-    if (link) {
+    const url = dx < 0 ? nextUrl : previousUrl;
+    if (url) {
       // Start the route immediately. Slow connections can still display the current story.
       if (d.animate) {
         const exit = Math.sign(dx) * Math.min(d.width * 0.4, 220);
@@ -89,8 +89,8 @@ export default function SwipeStory({ id, lang, previous, next, children, canNavi
           { transform: `translateX(${exit}px) rotate(${Math.sign(dx) * 3}deg)`, opacity: 0.5 },
         ], { duration: 150, easing: "ease-out" });
       }
-      arrival.current = { id: new URL(link.href).searchParams.get("story"), offset: dx < 0 ? 42 : -42 };
-      link.click();
+      arrival.current = { id: new URL(url, window.location.origin).searchParams.get("story"), offset: dx < 0 ? 42 : -42 };
+      onNavigate(url);
     }
   }
 

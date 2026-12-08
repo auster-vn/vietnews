@@ -13,10 +13,10 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: "Int
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .reader {
   width: min(76rem, calc(100% - clamp(32px, 6vw, 96px))); min-height: 100svh; margin: auto;
-  display: grid; grid-template-rows: auto auto auto; align-content: start;
+  display: grid; grid-template-rows: auto auto; align-content: start;
 }
 body:has(.reader) { overflow-x: clip; }
-.masthead, .editions, .editions a, .tools, .publisher, .filter-panel summary, .filters label, .byline, .read-original, .pager, .pager a, .pager button { display: flex; align-items: center; }
+.masthead, .editions, .editions a, .tools, .publisher, .filter-panel summary, .filters label, .byline, .read-original { display: flex; align-items: center; }
 .masthead { position: relative; z-index: 2; gap: clamp(18px, 4vw, 54px); padding: clamp(7px, 1.4svh, 15px) 0; border-bottom: 1px solid var(--rule); }
 .wordmark { font: 730 clamp(27px, 3.2vw, 39px)/1.05 "Lora Variable", Georgia, serif; letter-spacing: -.075em; }
 .wordmark span { color: var(--accent); font-style: italic; }
@@ -61,17 +61,12 @@ body:has(.reader) { overflow-x: clip; }
 .byline { flex-wrap: wrap; gap: 2px 7px; color: var(--muted); font-size: 12px; }
 .read-original { flex: none; gap: 4px; padding-block: 4px; color: var(--accent); font-size: 13px; font-weight: 650; }
 .read-original:hover { text-decoration: underline; }
-.pager { width: 100%; margin: 0; justify-content: space-between; gap: 8px; padding-block: clamp(6px, 1.4svh, 16px) max(clamp(6px, 1.4svh, 16px), env(safe-area-inset-bottom)); }
-.pager span { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.pager button, .pager a { min-height: 40px; gap: 7px; padding: 7px 12px; border: 1px solid var(--rule); background: white; border-radius: 5px; font-size: 13px; font-weight: 600; }
-.pager a:hover { border-color: var(--ink); }
-.pager a[aria-label="Tin tiếp theo"] { color: #fff; background: var(--ink); border-color: var(--ink); }
-.pager button:disabled { background: transparent; color: #827a74; }
+.story-menu-links { display: flex; gap: 12px; margin-bottom: 10px; border-bottom: 1px solid var(--rule); }
+.story-menu-links a { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; }
+.story-menu-links [rel="next"] { margin-inline-start: auto; }
 .empty { align-self: center; padding: 20px 0; text-align: center; }
 .empty h1 { font-size: 28px; margin-bottom: 10px; }
 
-.pager-status { display: grid; justify-items: center; }
-.swipe-hint { display: none; }
 .story[data-swipe] { touch-action: pan-y pinch-zoom; }
 @media (prefers-reduced-motion: no-preference) {
   .story[data-swipe] { transition: transform 150ms ease-out; }
@@ -98,7 +93,6 @@ body:has(.reader) { overflow-x: clip; }
   .brief { font-size: 14px; line-height: 1.35; }
   .story-footer { padding-block: 2px; }
   .byline { font-size: 11px; }
-  .pager { width: 100%; padding-block: 4px; }
 }
 @media (max-height: 360px) and (orientation: landscape) {
   .story { --copy-inset: 10px; grid-template-columns: minmax(0, 32fr) minmax(0, 68fr); margin-block: 3px; }
@@ -114,10 +108,10 @@ body:has(.reader) { overflow-x: clip; }
     --gutter: clamp(12px, 4vw, 32px);
     --photo-height: min(45svh, 29rem);
     width: min(100%, 48rem); height: 100svh; min-height: 0; margin: 0 auto;
-    padding-inline: var(--gutter); background: #fff; align-content: start;
-    /* Reserve the copy and controls first. Only the photo row gives up space. */
+    padding-inline: var(--gutter); padding-bottom: env(safe-area-inset-bottom); background: #fff; align-content: start;
+    /* Reserve the copy and source link first. Only the photo row gives up space. */
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(64px, max-content) auto auto auto;
+    grid-template-rows: auto minmax(64px, max-content) auto auto;
   }
   .masthead {
     display: grid; grid-template-columns: 1fr auto; gap: 3px 8px;
@@ -151,11 +145,6 @@ body:has(.reader) { overflow-x: clip; }
   .story-footer { margin: 6px 0 0; padding: 0; border: 0; }
   .byline { font-size: 12px; }
   .read-original { min-height: 44px; }
-  .pager {
-    margin: 0; border-top: 1px solid var(--rule);
-    padding-block: 8px max(8px, env(safe-area-inset-bottom));
-  }
-  .pager a, .pager button { min-height: 44px; padding-inline: 14px; }
   .empty { grid-row: 2 / -1; align-self: start; margin-block: 3rem; }
 }
 @media (width < 34rem) and (height < 41rem), (width < 43rem) and (height < 41rem) and (max-aspect-ratio: 11/10) {
@@ -164,7 +153,6 @@ body:has(.reader) { overflow-x: clip; }
   .story h1, .story h1.long-title { font-size: clamp(1.25rem, 5.5vw, 1.5rem); }
   .brief { margin-top: 5px; font-size: 0.875rem; }
   .story-footer { margin-top: 1px; }
-  .pager { padding-top: 5px; }
 }
 @media (min-width: 42rem) and (width < 60rem) and (max-aspect-ratio: 11/10),
        (min-width: 42rem) and (width <= 70rem) and (max-aspect-ratio: 4/5) {
@@ -180,10 +168,8 @@ body:has(.reader) { overflow-x: clip; }
 @media (width < 20rem) {
   .wordmark { font-size: 26px; }
   .publisher select { max-width: min(7rem, 38vw); text-overflow: ellipsis; }
-  .pager a, .pager button { gap: 4px; padding-inline: 6px; }
 }
 @media (any-pointer: coarse) {
-  .swipe-hint { display: block; font-size: 0.6875rem; color: var(--muted); }
   .filter-panel summary { min-width: 44px; }
-  .read-original, .pager a, .pager button, .filter-panel summary, .publisher select, .editions a { min-height: 44px; }
+  .read-original, .filter-panel summary, .publisher select, .editions a { min-height: 44px; }
 }

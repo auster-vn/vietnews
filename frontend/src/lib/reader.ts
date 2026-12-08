@@ -50,7 +50,7 @@ export function selectStory(articles: Story[], filters: Filters, id?: string) {
     (item.title + " " + item.summary).normalize("NFC").toLowerCase().includes(query));
   const index = Math.max(0, matches.findIndex(item => item.id === id));
   return {
-    story: matches[index] || null, position: matches.length ? index + 1 : 0, count: matches.length,
+    story: matches[index] || null,
     previousUrl: index > 0 ? readerUrl(filters, matches[index - 1].id) : null,
     nextUrl: index + 1 < matches.length ? readerUrl(filters, matches[index + 1].id) : null,
     availableCategories: [...new Set(edition.map(item => item.category))].filter(key => categories[key]),
