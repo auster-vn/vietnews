@@ -116,6 +116,7 @@ body:has(.reader) { overflow-x: clip; }
     width: min(100%, 48rem); height: 100svh; min-height: 0; margin: 0 auto;
     padding-inline: var(--gutter); background: #fff; align-content: start;
     /* Reserve the copy and controls first. Only the photo row gives up space. */
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(64px, max-content) auto auto auto;
   }
   .masthead {
@@ -178,6 +179,7 @@ body:has(.reader) { overflow-x: clip; }
 }
 @media (width < 20rem) {
   .wordmark { font-size: 26px; }
+  .publisher select { max-width: min(7rem, 38vw); text-overflow: ellipsis; }
   .pager a, .pager button { gap: 4px; padding-inline: 6px; }
 }
 @media (any-pointer: coarse) {
