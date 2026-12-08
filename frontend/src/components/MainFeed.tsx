@@ -42,7 +42,6 @@ export default function MainFeed({ language, source, sources, articles, failed }
   const stories = editionStories.filter(item => (!category || item.category === category) &&
     (item.title + " " + item.summary).toLocaleLowerCase("vi").includes(query.trim().toLocaleLowerCase("vi")));
   const visible = stories.slice(0, limit);
-  const newest = visible[0];
   const filtering = Boolean(query || category);
 
   return (
@@ -90,14 +89,15 @@ export default function MainFeed({ language, source, sources, articles, failed }
           const name = names.get(item.source) || new URL(item.source_url).hostname.replace(/^www\./, "");
           return <div key={item.id}>
             {startsDay && <h2 className="day-line">{day}</h2>}
-            <article className={item.id === newest?.id ? "story first-story" : "story"}>
+            <article className={index === 0 ? "story first-story" : "story"}>
               <div className="story-copy">
                 <div className="byline"><span>{name}</span><i aria-hidden="true">·</i><time dateTime={item.published_at}>{timeFormat.format(date)}</time></div>
                 <h3 lang={language}><a href={item.source_url} target="_blank" rel="noopener noreferrer">{item.title}</a></h3>
                 {item.summary && <p lang={language}>{item.summary}</p>}
               </div>
-              {item.thumbnail_url && <img className="story-photo" src={item.thumbnail_url} alt="" loading={index === 0 ? "eager" : "lazy"}
-                referrerPolicy="no-referrer" onError={e => { e.currentTarget.hidden = true; }}/>}
+              {index === 0 && item.thumbnail_url && <img className="story-photo" src={item.thumbnail_url} alt="" hidden
+                referrerPolicy="no-referrer" ref={img => { if (img) img.hidden = !img.naturalWidth; }}
+                onLoad={e => { e.currentTarget.hidden = false; }} onError={e => { e.currentTarget.hidden = true; }}/>}
             </article>
           </div>;
         })}

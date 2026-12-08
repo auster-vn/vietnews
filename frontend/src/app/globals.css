@@ -49,8 +49,8 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 .first-story h3 { font-size: clamp(23px, 3vw, 31px); }
 .story h3 a:hover { color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
 .story p { font-size: 15px; line-height: 1.55; color: #49544c; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.story-photo { width: 110px; height: 82px; object-fit: cover; border-radius: 4px; flex: none; }
-.first-story .story-photo { width: 142px; height: 102px; }
+.story-photo { width: 142px; height: 102px; object-fit: cover; border-radius: 4px; flex: none; }
+.story-photo[hidden] { display: none; }
 .more { gap: 9px; margin: 24px auto 0; border: 1px solid var(--line); border-radius: 5px; padding: 9px 16px; font-size: 14px; }
 .empty { padding: 36px 0; color: var(--muted); border-top: 1px solid var(--line); }
 .reader footer { border-top: 1px solid var(--line); display: flex; align-items: baseline; justify-content: space-between; color: var(--muted); padding: 16px 0 30px; font-size: 13px; }
@@ -69,5 +69,5 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
   .stream-head { margin-bottom: 13px; }
   .story { gap: 12px; padding: 15px 0 17px; align-items: flex-start; }
   .story p { font-size: 14px; }
-  .story-photo, .first-story .story-photo { width: 76px; height: 64px; margin-top: 23px; }
+  .story-photo { width: 76px; height: 64px; margin-top: 23px; }
 }
