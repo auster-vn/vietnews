@@ -25,8 +25,8 @@ function StoryPhoto({ story, publisher }: { story: Story; publisher: string }) {
   }, [index, current?.url, current?.direct]);
   if (!current) return <figure className="photo-unavailable"><Newspaper aria-hidden="true" strokeWidth={1.3}/>
     <figcaption>Bìa minh họa · {publisher}</figcaption></figure>;
-  return <figure className={current.url === story.rendered_image_url ? "story-photo rendered" : "story-photo"}><Image key={index} ref={ref} src={current.url} width={1200} height={675}
-    sizes="(max-height: 520px) and (orientation: landscape) 40vw, (max-width: 640px) calc(100vw - 20px), (max-width: 900px) calc(100vw - 48px), 860px" loading="eager" fetchPriority="high"
+  return <figure className="story-photo"><Image key={index} ref={ref} src={current.url} fill
+    sizes="(max-width: 640px) 38vw, (max-width: 820px) 44vw, (max-width: 1168px) 52vw, 582px" loading="eager" fetchPriority="high"
     unoptimized={current.direct} referrerPolicy="no-referrer" onError={() => setIndex(index + 1)}
     alt={current.url === story.reader_image && story.reader_image_alt ? story.reader_image_alt : `Hình trong bản tin của ${publisher}`}/></figure>;
 }
@@ -98,19 +98,19 @@ export default function MainFeed({ filters, sources, story, failed, position, co
         <article key={story.id} className="story" lang={language}>
           <div className="visual">
             <StoryPhoto story={story} publisher={publisher}/>
-            <span className="source-stamp">{publisher}</span>
           </div>
           <div className="story-copy">
+            <span className="source-stamp">{publisher}</span>
             <h1 ref={heading} tabIndex={-1} className={story.title.length > 95 ? "long-title" : undefined}>{story.title.normalize("NFC")}</h1>
             {brief && <p className="brief">{brief}</p>}
-            <footer className="story-footer" lang="vi">
-              <div className="byline"><time dateTime={story.published_at}>{dateFormat.format(new Date(story.published_at))}</time>
-                {categories[story.category] && story.category !== "other" && <><span aria-hidden="true">·</span><span>{categories[story.category]}</span></>}
-              </div>
-              <a className="read-original" href={story.source_url} target="_blank" rel="noopener noreferrer" lang="vi">
-                Đọc chi tiết <ArrowUpRight size={16}/></a>
-            </footer>
           </div>
+          <footer className="story-footer" lang="vi">
+            <div className="byline"><time dateTime={story.published_at}>{dateFormat.format(new Date(story.published_at))}</time>
+              {categories[story.category] && story.category !== "other" && <><span aria-hidden="true">·</span><span>{categories[story.category]}</span></>}
+            </div>
+            <a className="read-original" href={story.source_url} target="_blank" rel="noopener noreferrer" lang="vi">
+              Đọc chi tiết <ArrowUpRight size={16}/></a>
+          </footer>
         </article>
         <nav className="pager" aria-label="Chuyển bản tin">
           {previousUrl ? <Link ref={previous} href={previousUrl} aria-label="Tin trước" prefetch><ArrowLeft size={18}/> Tin trước</Link>
