@@ -174,6 +174,37 @@ describe('Frontend Components Tests', () => {
     expect(selectStory(english, filters, '2').previousUrl).toContain('story=1');
   });
 
+  it('swipes one story in either direction and leaves scrolling, zoom and links alone', () => {
+    vi.stubGlobal('matchMedia', () => ({matches: true}));
+    try {
+      const stories = [...prepared, {...prepared[0], id: '3'}];
+      render(<MainFeed filters={filters} sources={sources} {...selectStory(stories, filters, '2')} failed={false}/>);
+      const article = screen.getByRole('article');
+      const following = vi.spyOn(screen.getByRole('link', {name: 'Tin tiếp theo'}), 'click').mockImplementation(() => {});
+      const preceding = vi.spyOn(screen.getByRole('link', {name: 'Tin trước'}), 'click').mockImplementation(() => {});
+      const point = (x: number, y: number) => ({identifier: 1, clientX: x, clientY: y});
+      const swipe = (from: number, to: number, dy = 0, target = article) => {
+        fireEvent.touchStart(target, {touches: [point(from, 140)]});
+        fireEvent.touchMove(target, {touches: [point(to, 140 + dy)]});
+        fireEvent.touchEnd(target, {touches: [], changedTouches: [point(to, 140 + dy)]});
+      };
+      swipe(260, 100);
+      swipe(100, 260);
+      swipe(180, 170);
+      swipe(180, 100, 170);
+      swipe(10, 200);
+      swipe(260, 100, 0, screen.getByRole('link', {name: 'Đọc chi tiết'}));
+      fireEvent.touchStart(article, {touches: [point(250, 140)]});
+      fireEvent.touchStart(article, {touches: [point(250, 140), {...point(110, 150), identifier: 2}]});
+      fireEvent.touchEnd(article, {touches: [], changedTouches: [point(80, 140)]});
+      fireEvent.touchStart(article, {touches: [point(250, 140)]});
+      fireEvent.touchCancel(article);
+      fireEvent.touchEnd(article, {touches: [], changedTouches: [point(80, 140)]});
+      expect(following).toHaveBeenCalledTimes(1);
+      expect(preceding).toHaveBeenCalledTimes(1);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('falls back to the feed photo and complete stored text when the publisher is unavailable', () => {
     render(<MainFeed filters={filters} sources={sources} {...selectStory(english, filters)} failed={false}/>);
     expect(screen.getByText(english[0].summary)).toBeDefined();
