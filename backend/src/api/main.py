@@ -2,6 +2,7 @@ from fastapi import FastAPI, HTTPException, Header, Response, status, Query
 import threading
 from fastapi.middleware.cors import CORSMiddleware
 from typing import Literal, Optional
+from uuid import UUID
 from urllib.parse import urlsplit
 import os
 import subprocess
@@ -16,6 +17,7 @@ load_dotenv()
 from backend.src.db.neon import NeonDBClient
 from backend.src.api.scheduler import start_scheduler, shutdown_scheduler, run_crawl_and_render
 from backend.src.scraper.feeds import SOURCES
+from backend.src.scraper.reader import fetch_detail
 from backend.src.scraper.vietnamplus import VietnamPlusScraper
 from backend.src.etl.cleaner import clean_summary
 from backend.src.etl.classifier import calculate_hot_score
@@ -73,6 +75,18 @@ def get_articles(hot: bool = False, category: str = None, limit: int = Query(20,
     if source and not any(s.id == source and language in (None, s.language) for s in SOURCES):
         raise HTTPException(status_code=422, detail="Unknown source for this edition")
     return db_client.get_articles(hot=hot, category=category, limit=limit, language=language, source=source)
+
+
+@app.get("/api/articles/{article_id}/reader")
+def get_reader_detail(article_id: UUID):
+    article = db_client.get_article_by_id(str(article_id))
+    if not article:
+        raise HTTPException(status_code=404, detail="Article not found")
+    try:
+        return fetch_detail(article)
+    except (httpx.HTTPError, ValueError):
+        # The frontend still serves the stored RSS edition and retries on later visits.
+        raise HTTPException(status_code=503, detail="Publisher article is temporarily unavailable")
 
 
 @app.get("/api/banner")

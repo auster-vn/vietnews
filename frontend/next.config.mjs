@@ -1,13 +1,9 @@
+import { imageHosts } from "./image-hosts.mjs";
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   images: {
-    remotePatterns: [
-      {
-        protocol: 'https',
-        hostname: 'res.cloudinary.com',
-        pathname: '/**',
-      },
-    ],
+    remotePatterns: imageHosts.map(hostname => ({protocol: "https", hostname, pathname: "/**"})),
   },
 };
 

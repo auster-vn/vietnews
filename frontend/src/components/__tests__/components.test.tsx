@@ -5,6 +5,7 @@ import Banner, { Article } from '../Banner';
 import NewsFeed from '../NewsFeed';
 import CrawlForm from '../CrawlForm';
 import MainFeed from '../MainFeed';
+import {selectStory, type Filters} from '../../lib/reader';
 
 const mockArticles: Article[] = [
   {
@@ -140,19 +141,38 @@ describe('Frontend Components Tests', () => {
     ...item, language: 'en' as const, source: i === 0 ? 'bbc' : 'dw',
   }));
 
-  it('shows only the selected edition and publisher, with a direct link to the original', () => {
-    render(<MainFeed language="en" source="bbc" sources={sources} articles={english} failed={false}/>);
-    expect(screen.getByRole('link', { name: english[0].title }).getAttribute('href')).toBe(english[0].source_url);
+  const filters: Filters = {language: 'en', source: '', category: '', q: ''};
+  const detail = {intro: "Complete introduction", image: "https://cdn.example.test/cover.jpg", image_alt: "",
+    blocks: [{kind: "paragraph" as const, text: "A detail at the end of the story."}]};
+
+  it('renders one complete article and its photo on first paint', () => {
+    render(<MainFeed filters={filters} sources={sources} {...selectStory(english, filters)} detail={detail} failed={false}/>);
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    expect(screen.getByRole('heading', {name: english[0].title})).toBeDefined();
+    expect(screen.getByRole('img').getAttribute('src')).toBe(detail.image);
+    expect(screen.getByText(detail.blocks[0].text)).toBeDefined();
     expect(screen.queryByText(english[1].title)).toBeNull();
-    expect(screen.queryByRole('option', { name: 'VietnamPlus' })).toBeNull();
-    expect(screen.getByRole('link', { name: /Báo Việt/ }).getAttribute('href')).toBe('/?language=vi');
+    expect(screen.getByRole('button', {name: 'Tin trước'}).hasAttribute('disabled')).toBe(true);
+    expect(screen.getAllByRole('link', {name: 'Tin tiếp theo'})[0].getAttribute('href')).toContain('story=2');
   });
 
-  it('filters the visible stories without starting a crawl', () => {
-    render(<MainFeed language="en" source="" sources={sources} articles={english} failed={false}/>);
-    fireEvent.click(screen.getByRole('button', {name: 'Tìm và lọc tin'}));
-    fireEvent.change(screen.getByRole('searchbox'), {target: {value: 'second'}});
-    expect(screen.queryByText(english[0].title)).toBeNull();
-    expect(screen.getByText(english[1].title)).toBeDefined();
+  it('keeps navigation within the selected source, search and category', () => {
+    const filtered = {...filters, source: 'dw', q: 'second', category: 'kinh-te'};
+    const selected = selectStory(english, filtered, '1');
+    expect(selected.story?.id).toBe('2');
+    expect([selected.previousUrl, selected.nextUrl]).toEqual([null, null]);
+    expect(selectStory(english, filters, '2').previousUrl).toContain('story=1');
+  });
+
+  it('falls back to the feed photo and complete stored text when the publisher is unavailable', () => {
+    render(<MainFeed filters={filters} sources={sources} {...selectStory(english, filters)} detail={null} failed={false}/>);
+    expect(screen.getByText(english[0].summary)).toBeDefined();
+    const image = screen.getByRole('img');
+    expect(new URL(image.getAttribute('src')!, 'http://localhost').searchParams.get('url')).toBe(english[0].thumbnail_url);
+    fireEvent.error(image);
+    expect(screen.getByRole('img').getAttribute('src')).toBe(english[0].thumbnail_url);
+    fireEvent.error(screen.getByRole('img'));
+    const rendered = screen.getByRole('img').getAttribute('src')!;
+    expect(new URL(rendered, 'http://localhost').searchParams.get('url')).toBe(english[0].rendered_image_url);
   });
 });

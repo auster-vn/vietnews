@@ -7,7 +7,7 @@ from xml.etree import ElementTree
 
 import httpx
 
-from backend.src.etl.cleaner import clean_summary
+from backend.src.etl.cleaner import feed_text
 
 VI_TIME = timezone(timedelta(hours=7))
 
@@ -86,7 +86,7 @@ def parse_feed(xml: bytes, source: Source, limit: int, now: datetime) -> list[di
         category = (item.findtext("{*}category") or "").strip().casefold()
         articles[url] = {
             "source_url": url, "source": source.id, "language": source.language,
-            "title": title, "summary": clean_summary(item.findtext("{*}description") or ""),
+            "title": title, "summary": feed_text(item.findtext("{*}description") or ""),
             "published_at": published.isoformat(), "thumbnail_url": image if image.startswith("https://") else None,
             "category": "the-gioi" if source.language == "en" else CATEGORIES.get(category, "other"),
         }

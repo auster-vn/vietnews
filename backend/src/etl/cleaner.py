@@ -1,23 +1,16 @@
+import unicodedata
+
 from selectolax.parser import HTMLParser
 
-def clean_summary(text: str) -> str:
-    """
-    Cleans a raw article summary by stripping HTML tags, 
-    normalizing whitespace, and capping the length at 280 characters.
-    """
+
+def feed_text(text: str) -> str:
     if not text:
         return ""
-    
-    # Strip HTML tags using selectolax
-    parser = HTMLParser(text)
-    plain_text = parser.text() or ""
-    
-    # Normalize whitespace (replace tabs, newlines, and multiple spaces with a single space)
-    words = plain_text.split()
-    normalized = " ".join(words)
-    
-    # Cap length at 280 characters
-    if len(normalized) > 280:
-        normalized = normalized[:277] + "..."
-        
-    return normalized
+    value = HTMLParser(text).text()
+    return unicodedata.normalize("NFC", " ".join(value.split()))
+
+
+def clean_summary(text: str) -> str:
+    """Short copy for the image renderer."""
+    cleaned = feed_text(text)
+    return cleaned[:277] + "..." if len(cleaned) > 280 else cleaned

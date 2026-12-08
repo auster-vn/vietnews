@@ -49,17 +49,23 @@ class JSONDBClient:
     @serialized_write
     def insert_feed_articles(self, articles):
         data = self._read()
-        known = {row["source_url"] for row in data}
+        known = {row["source_url"]: row for row in data}
+        changed = False
         now = datetime.now(timezone.utc).isoformat()
         added = 0
         for article in articles:
-            if article["source_url"] in known:
+            existing = known.get(article["source_url"])
+            if existing:
+                if article["summary"] and existing.get("summary") != article["summary"]:
+                    existing["summary"] = article["summary"]
+                    existing["updated_at"] = now
+                    changed = True
                 continue
             data.append({**article, "id": str(uuid.uuid4()), "created_at": now, "updated_at": now,
                          "is_rendered": False, "rendered_image_url": None})
-            known.add(article["source_url"])
+            known[article["source_url"]] = data[-1]
             added += 1
-        if added:
+        if added or changed:
             self._write(data)
         return added
 
@@ -230,9 +236,12 @@ class NeonDBClient:
             with conn, conn.cursor() as cursor:
                 inserted = execute_values(cursor, f"""
                     INSERT INTO articles ({", ".join(columns)}) VALUES %s
-                    ON CONFLICT (source_url) DO NOTHING RETURNING id
+                    ON CONFLICT (source_url) DO UPDATE
+                    SET summary = EXCLUDED.summary, updated_at = NOW()
+                    WHERE EXCLUDED.summary <> '' AND articles.summary IS DISTINCT FROM EXCLUDED.summary
+                    RETURNING (xmax = 0) AS is_new
                 """, values, fetch=True)
-            return len(inserted)
+            return sum(is_new for (is_new,) in inserted)
         finally:
             conn.close()
 
