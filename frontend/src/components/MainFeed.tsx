@@ -1,49 +1,74 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronDown, Globe2, ListFilter, Newspaper, Search, X } from "lucide-react";
+import Image from "next/image";
+import { canOptimizeImage } from "../../image-hosts.mjs";
+import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, Globe2, ListFilter, Newspaper, Search } from "lucide-react";
+import { categories, readerUrl, type Detail, type Filters, type NewsSource, type Story } from "@/lib/reader";
 
-export type Edition = "vi" | "en";
-export interface NewsSource { id: string; name: string; language: Edition }
-export interface Story {
-  id: string; title: string; summary: string; source_url: string; published_at: string;
-  thumbnail_url?: string | null; source: string; language: Edition; category: string;
-}
-
-const categories: Record<string, string> = {
-  "chinh-tri": "Chính trị", "kinh-te": "Kinh tế", "the-gioi": "Thế giới",
-  "xa-hoi": "Xã hội", "the-thao": "Thể thao", "khoa-hoc": "Khoa học", "van-hoa": "Văn hóa",
-};
+const dateFormat = new Intl.DateTimeFormat("vi-VN", {
+  day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit",
+  hourCycle: "h23", timeZone: "Asia/Ho_Chi_Minh",
+});
 const dayFormat = new Intl.DateTimeFormat("vi-VN", {
   weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Ho_Chi_Minh",
 });
-const timeFormat = new Intl.DateTimeFormat("vi-VN", {
-  hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Ho_Chi_Minh",
-});
 
-function editionUrl(language: Edition, source = "") {
-  const query = new URLSearchParams({ language });
-  if (source) query.set("source", source);
-  return "/?" + query.toString();
+function StoryPhoto({ story, detail, publisher }: { story: Story; detail: Detail | null; publisher: string }) {
+  const urls = [...new Set([detail?.image, story.thumbnail_url, story.rendered_image_url].filter(
+    (url): url is string => Boolean(url && (url.startsWith("https://") || url.startsWith("/uploads/")))))];
+  const [index, setIndex] = useState(0);
+  const ref = useRef<HTMLImageElement>(null);
+  const attempts = urls.flatMap(url => canOptimizeImage(url) ? [{url, direct: false}, {url, direct: true}] : [{url, direct: true}]);
+  const current = attempts[index];
+  useEffect(() => {
+    const image = ref.current;
+    if (image?.complete && !image.naturalWidth) setIndex(index + 1);
+  }, [index, current?.url, current?.direct]);
+  if (!current) return <figure className="photo-unavailable"><Newspaper aria-hidden="true" size={28}/>
+    <figcaption>{publisher} · Chưa có ảnh cho bài này</figcaption></figure>;
+  return <figure className="story-photo"><Image key={index} ref={ref} src={current.url} width={1200} height={675}
+    sizes="(max-width: 792px) calc(100vw - 32px), 760px" loading="eager" fetchPriority="high"
+    unoptimized={current.direct} referrerPolicy="no-referrer" onError={() => setIndex(index + 1)}
+    alt={current.url === detail?.image && detail.image_alt ? detail.image_alt : `Hình trong bản tin của ${publisher}`}/></figure>;
 }
 
-export default function MainFeed({ language, source, sources, articles, failed }: {
-  language: Edition; source: string; sources: NewsSource[]; articles: Story[]; failed: boolean;
-}) {
-  const [filterOpen, setFilterOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [category, setCategory] = useState("");
-  const [limit, setLimit] = useState(12);
-  const publishers = sources.filter(item => item.language === language);
-  const currentSource = publishers.find(item => item.id === source);
-  const names = new Map(publishers.map(item => [item.id, item.name]));
-  const editionStories = articles.filter(item => item.language === language && (!source || item.source === source));
-  const stories = editionStories.filter(item => (!category || item.category === category) &&
-    (item.title + " " + item.summary).toLocaleLowerCase("vi").includes(query.trim().toLocaleLowerCase("vi")));
-  const visible = stories.slice(0, limit);
-  const filtering = Boolean(query || category);
+interface Props {
+  filters: Filters; sources: NewsSource[]; story: Story | null; detail: Detail | null; failed: boolean;
+  position: number; count: number; previousUrl: string | null; nextUrl: string | null; availableCategories: string[];
+}
 
+export default function MainFeed({ filters, sources, story, detail, failed, position, count,
+  previousUrl, nextUrl, availableCategories }: Props) {
+  const {language, source, q, category} = filters;
+  const publishers = sources.filter(item => item.language === language);
+  const publisher = publishers.find(item => item.id === story?.source)?.name ||
+    (story ? new URL(story.source_url).hostname.replace(/^www\./, "") : "");
+  const lastStory = useRef(story?.id);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (lastStory.current !== story?.id) {
+      lastStory.current = story?.id;
+      heading.current?.focus({preventScroll: true});
+      window.scrollTo(0, 0);
+    }
+  }, [story?.id]);
+  const previous = useRef<HTMLAnchorElement>(null);
+  const next = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    const navigate = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+          (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable=true]"))) return;
+      const link = event.key === "ArrowLeft" ? previous.current : event.key === "ArrowRight" ? next.current : null;
+      if (link) { event.preventDefault(); link.click(); }
+    };
+    window.addEventListener("keydown", navigate);
+    return () => window.removeEventListener("keydown", navigate);
+  }, []);
+  const intro = (detail?.intro || story?.summary || "").normalize("NFC");
+  const blocks = (detail?.blocks || []).filter(block => block.text.normalize("NFC") !== intro);
+  const hasFilter = Boolean(q || category);
   return (
     <main className="reader">
       <header className="masthead">
@@ -52,60 +77,56 @@ export default function MainFeed({ language, source, sources, articles, failed }
       </header>
       <div className="edition-bar">
         <nav aria-label="Kênh tin">
-          <Link href={editionUrl("vi")} aria-current={language === "vi" ? "page" : undefined}><Newspaper size={16}/> Báo Việt</Link>
-          <Link href={editionUrl("en")} aria-current={language === "en" ? "page" : undefined}><Globe2 size={16}/> Thế giới <small>EN</small></Link>
+          <Link href={readerUrl({language: "vi"})} aria-current={language === "vi" ? "page" : undefined}><Newspaper size={16}/> Báo Việt</Link>
+          <Link href={readerUrl({language: "en"})} aria-current={language === "en" ? "page" : undefined}><Globe2 size={16}/> Thế giới <small>EN</small></Link>
         </nav>
-        <label className="publisher">
-          <span className="sr-only">Chọn nguồn báo</span>
-          <select value={source} onChange={event => window.location.assign(editionUrl(language, event.target.value))}>
+        <label className="publisher"><span className="sr-only">Chọn nguồn báo</span>
+          <select value={source} onChange={event => window.location.assign(readerUrl({language, source: event.target.value}))}>
             <option value="">Tất cả nguồn</option>
             {publishers.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-            {source && !currentSource && <option value={source}>{source}</option>}
           </select><ChevronDown size={15} aria-hidden="true"/>
         </label>
       </div>
-      <section className="stream" aria-labelledby="stream-title">
-        <div className="stream-head">
-          <h1 id="stream-title">{currentSource?.name || (language === "en" ? "Tin thế giới" : "Tin mới nhất")}</h1>
-          <button className="icon-button" onClick={() => setFilterOpen(!filterOpen)} aria-expanded={filterOpen}
-            aria-controls="story-filters" aria-label="Tìm và lọc tin">{filterOpen ? <X size={19}/> : <ListFilter size={19}/>}</button>
+
+      <section className="stream" aria-label="Trình đọc bản tin">
+        <div className="toolbar">
+          <details key={readerUrl(filters)} className="filter-panel">
+            <summary aria-label="Tìm và lọc tin"><ListFilter size={17}/> Lọc tin{hasFilter ? " •" : ""}</summary>
+            <form action="/" className="filters">
+              <input type="hidden" name="language" value={language}/>
+              {source && <input type="hidden" name="source" value={source}/>}
+              <label><Search size={16}/><input type="search" name="q" defaultValue={q} placeholder="Tìm trong bản tin" aria-label="Tìm trong bản tin"/></label>
+              <select aria-label="Chuyên mục" name="category" defaultValue={category}><option value="">Mọi chuyên mục</option>
+                {availableCategories.map(key => <option key={key} value={key}>{categories[key]}</option>)}
+              </select>
+              <button type="submit">Áp dụng</button>
+              {hasFilter && <Link href={readerUrl({language, source})}>Xóa bộ lọc</Link>}
+            </form>
+          </details>
+          {story && <nav className="pager" aria-label="Chuyển bản tin">
+            {previousUrl ? <Link ref={previous} href={previousUrl} aria-label="Tin trước" scroll prefetch><ArrowLeft size={20}/></Link>
+              : <button disabled aria-label="Tin trước"><ArrowLeft size={20}/></button>}
+            <span aria-live="polite">Tin {position} / {count}</span>
+            {nextUrl ? <Link ref={next} href={nextUrl} aria-label="Tin tiếp theo" scroll prefetch><ArrowRight size={20}/></Link>
+              : <button disabled aria-label="Tin tiếp theo"><ArrowRight size={20}/></button>}
+          </nav>}
         </div>
-        <div id="story-filters" hidden={!filterOpen}>
-          <div className="filters">
-            <label><Search size={16}/><input type="search" placeholder="Tìm trong bản tin" aria-label="Tìm trong bản tin"
-              value={query} onChange={e => { setQuery(e.target.value); setLimit(12); }}/></label>
-            <select aria-label="Chuyên mục" value={category} onChange={e => { setCategory(e.target.value); setLimit(12); }}>
-              <option value="">Mọi chuyên mục</option>
-              {Object.entries(categories).filter(([key]) => editionStories.some(item => item.category === key))
-                .map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-            </select>
+        {story ? <article key={story.id} className="story" lang={language}>
+          <div className="byline"><strong>{publisher}</strong><span aria-hidden="true">·</span>
+            <time lang="vi" dateTime={story.published_at}>{dateFormat.format(new Date(story.published_at))}</time></div>
+          <h1 ref={heading} tabIndex={-1}>{story.title.normalize("NFC")}</h1>
+          {intro && <p className="intro">{intro}</p>}
+          <StoryPhoto story={story} detail={detail} publisher={publisher}/>
+          <div className="story-body">{blocks.map((block, i) => block.kind === "heading"
+            ? <h2 key={i}>{block.text}</h2> : <p key={i}>{block.text}</p>)}</div>
+          <div className="story-end" lang="vi">
+            <a href={story.source_url} target="_blank" rel="noopener noreferrer">Đọc bài gốc trên {publisher} <ArrowUpRight size={16}/></a>
+            {nextUrl && <Link href={nextUrl} prefetch={false}>Tin tiếp theo <ArrowRight size={17}/></Link>}
           </div>
-        </div>
-        {filtering && <button className="clear-filter" onClick={() => { setQuery(""); setCategory(""); }}>Xóa bộ lọc</button>}
-        {visible.map((item, index) => {
-          const date = new Date(item.published_at);
-          const day = dayFormat.format(date);
-          const startsDay = index === 0 || day !== dayFormat.format(new Date(visible[index - 1].published_at));
-          const name = names.get(item.source) || new URL(item.source_url).hostname.replace(/^www\./, "");
-          return <div key={item.id}>
-            {startsDay && <h2 className="day-line">{day}</h2>}
-            <article className={index === 0 ? "story first-story" : "story"}>
-              <div className="story-copy">
-                <div className="byline"><span>{name}</span><i aria-hidden="true">·</i><time dateTime={item.published_at}>{timeFormat.format(date)}</time></div>
-                <h3 lang={language}><a href={item.source_url} target="_blank" rel="noopener noreferrer">{item.title}</a></h3>
-                {item.summary && <p lang={language}>{item.summary}</p>}
-              </div>
-              {index === 0 && item.thumbnail_url && <img className="story-photo" src={item.thumbnail_url} alt="" hidden
-                referrerPolicy="no-referrer" ref={img => { if (img) img.hidden = !img.naturalWidth; }}
-                onLoad={e => { e.currentTarget.hidden = false; }} onError={e => { e.currentTarget.hidden = true; }}/>}
-            </article>
-          </div>;
-        })}
-        {!visible.length && <div className="empty" role="status">
-          <p>{failed ? "Chưa tải được bản tin." : filtering ? "Không tìm thấy tin phù hợp." : "Nguồn này chưa có tin trong ba ngày qua."}</p>
-          {failed ? <a href={editionUrl(language, source)}>Thử tải lại</a> : source && <Link href={editionUrl(language)}>Xem tất cả nguồn</Link>}
+        </article> : <div className="empty" role="status">
+          <h1>{failed ? "Chưa tải được bản tin" : hasFilter ? "Không tìm thấy tin phù hợp" : "Chưa có tin mới"}</h1>
+          <a href={readerUrl({language, source: failed ? source : ""})}>{failed ? "Thử tải lại" : "Xem tất cả tin trong kênh"}</a>
         </div>}
-        {visible.length < stories.length && <button className="more" onClick={() => setLimit(limit + 12)}>Xem thêm tin <ChevronDown size={16}/></button>}
       </section>
       <footer><span>VietNews</span><Link href="/cong-cu">Tạo ảnh bản tin</Link></footer>
     </main>

@@ -7,6 +7,7 @@ import httpx
 from backend.src.db.neon import NeonDBClient
 from backend.src.etl.classifier import calculate_hot_score
 from backend.src.scraper.feeds import SOURCES, fetch_feed
+from backend.src.scraper.reader import warm_detail
 
 logger = logging.getLogger(__name__)
 _crawl_lock = Lock()
@@ -36,6 +37,9 @@ class ETLPipeline:
                         for article in articles:
                             article["hot_score"] = calculate_hot_score(article)
                         count = self.db_client.insert_feed_articles(articles)
+                        if articles:
+                            # Publish the feed first, then prepare the landing story for this source.
+                            pool.submit(warm_detail, articles[0])
                         written += count
                         logger.info("Feed %s: %d current, %d new", source.id, len(articles), count)
             return written

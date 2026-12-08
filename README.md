@@ -12,13 +12,14 @@
 ---
 
 ## 📖 Introduction
-VietNews is a chronological news reader. The Vietnamese edition includes VietnamPlus, VnExpress and Tuổi Trẻ. The English world edition includes BBC News and DW. Select a publisher to read its headlines, short summaries and links to the original articles.
+VietNews is a chronological news reader. The Vietnamese edition includes VietnamPlus, VnExpress and Tuổi Trẻ. The English world edition includes BBC News and DW. Select a publisher and read one story at a time. The reader includes a photo, the publisher’s introduction, available article paragraphs and a link to the original. Use the arrow controls or left/right keys to turn the page. Each story has a shareable URL.
 
 ### How updates work
 
 - The backend reads publisher RSS feeds at startup and every 20 minutes while the service is running. Up to four feeds are fetched concurrently. A failed feed can retry at the next refresh.
 - The pipeline normalizes publication times and tracking URLs, then inserts one batch per publisher. A unique URL constraint prevents duplicate rows on retries. Recent headlines are available immediately through the API, independently of image rendering.
 - `GET /api/sources` lists publisher IDs and languages. For example, `GET /api/articles?language=en&source=bbc&limit=20` returns the newest BBC items from the last three days.
+- The first page includes the selected article’s public text and photo metadata in its HTML. Reader detail is fetched by stored article ID and cached for 15 minutes. When a source is unavailable, the reader falls back to the complete RSS description and feed image.
 - The existing image renderer and VietnamPlus on-demand tool remain accessible at `/cong-cu`.
 
 ---

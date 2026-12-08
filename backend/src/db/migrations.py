@@ -45,7 +45,7 @@ def run_migrations():
         # Before multiple feeds, all articles came from the Vietnamese VietnamPlus site.
         cursor.execute("ALTER TABLE articles ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'vietnamplus';")
         cursor.execute("ALTER TABLE articles ADD COLUMN IF NOT EXISTS language TEXT NOT NULL DEFAULT 'vi';")
-        cursor.execute("ALTER TABLE articles ALTER COLUMN source_url TYPE TEXT, ALTER COLUMN title TYPE TEXT, ALTER COLUMN thumbnail_url TYPE TEXT;")
+        cursor.execute("ALTER TABLE articles ALTER COLUMN source_url TYPE TEXT, ALTER COLUMN title TYPE TEXT, ALTER COLUMN summary TYPE TEXT, ALTER COLUMN thumbnail_url TYPE TEXT;")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_articles_edition_time ON articles(language, published_at DESC, id DESC);")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_articles_source_time ON articles(source, published_at DESC, id DESC);")
 
