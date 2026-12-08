@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import Image from "next/image";
 import SwipeStory from "./SwipeStory";
 import { canOptimizeImage } from "../../image-hosts.mjs";
@@ -34,10 +35,10 @@ function StoryPhoto({ story, publisher }: { story: Story; publisher: string }) {
 
 interface Props {
   filters: Filters; sources: NewsSource[]; story: Story | null; failed: boolean; missingStory?: boolean;
-  position: number; count: number; previousUrl: string | null; nextUrl: string | null; availableCategories: string[];
+  previousUrl: string | null; nextUrl: string | null; availableCategories: string[];
 }
 
-export default function MainFeed({ filters, sources, story, failed, missingStory, position, count,
+export default function MainFeed({ filters, sources, story, failed, missingStory,
   previousUrl, nextUrl, availableCategories }: Props) {
   const {language, source, q, category} = filters;
   const publishers = sources.filter(item => item.language === language);
@@ -52,18 +53,21 @@ export default function MainFeed({ filters, sources, story, failed, missingStory
       window.scrollTo(0, 0);
     }
   }, [story?.id]);
-  const previous = useRef<HTMLAnchorElement>(null);
-  const next = useRef<HTMLAnchorElement>(null);
+  const router = useRouter();
+  useEffect(() => {
+    if (previousUrl) router.prefetch(previousUrl);
+    if (nextUrl) router.prefetch(nextUrl);
+  }, [router, previousUrl, nextUrl]);
   useEffect(() => {
     const navigate = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
           (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable=true]"))) return;
-      const link = event.key === "ArrowLeft" ? previous.current : event.key === "ArrowRight" ? next.current : null;
-      if (link) { event.preventDefault(); link.click(); }
+      const url = event.key === "ArrowLeft" ? previousUrl : event.key === "ArrowRight" ? nextUrl : null;
+      if (url) { event.preventDefault(); router.push(url); }
     };
     window.addEventListener("keydown", navigate);
     return () => window.removeEventListener("keydown", navigate);
-  }, []);
+  }, [router, previousUrl, nextUrl]);
   const brief = story ? storyBrief(story) : "";
   return (
     <main className="reader">
@@ -80,23 +84,30 @@ export default function MainFeed({ filters, sources, story, failed, missingStory
               {publishers.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select><ChevronDown size={14} aria-hidden="true"/>
           </label>
-          <details key={readerUrl(filters)} className="filter-panel">
-            <summary aria-label="Tìm và lọc tin"><ListFilter size={18}/></summary>
-            <div className="filter-popover"><form action="/" className="filters">
-              <input type="hidden" name="language" value={language}/>
-              {source && <input type="hidden" name="source" value={source}/>}
-              <label><Search size={15}/><input type="search" name="q" defaultValue={q} placeholder="Tìm trong bản tin" aria-label="Tìm trong bản tin"/></label>
-              <select aria-label="Chuyên mục" name="category" defaultValue={category}><option value="">Mọi chuyên mục</option>
-                {availableCategories.map(key => <option key={key} value={key}>{categories[key]}</option>)}
-              </select>
-              <button type="submit">Áp dụng</button>
-              {(q || category) && <Link href={readerUrl({language, source})}>Xóa bộ lọc</Link>}
-            </form><Link href="/cong-cu">Tạo ảnh bản tin</Link></div>
+          <details key={readerUrl(filters, story?.id)} className="filter-panel">
+            <summary aria-label="Tùy chọn bản tin"><ListFilter size={18}/></summary>
+            <div className="filter-popover">
+              {(previousUrl || nextUrl) && <nav className="story-menu-links" aria-label="Chuyển bản tin">
+                {previousUrl && <Link href={previousUrl} rel="prev"><ArrowLeft size={16}/> Tin trước</Link>}
+                {nextUrl && <Link href={nextUrl} rel="next">Tin tiếp <ArrowRight size={16}/></Link>}
+              </nav>}
+              <form action="/" className="filters">
+                <input type="hidden" name="language" value={language}/>
+                {source && <input type="hidden" name="source" value={source}/>}
+                <label><Search size={15}/><input type="search" name="q" defaultValue={q} placeholder="Tìm trong bản tin" aria-label="Tìm trong bản tin"/></label>
+                <select aria-label="Chuyên mục" name="category" defaultValue={category}><option value="">Mọi chuyên mục</option>
+                  {availableCategories.map(key => <option key={key} value={key}>{categories[key]}</option>)}
+                </select>
+                <button type="submit">Áp dụng</button>
+                {(q || category) && <Link href={readerUrl({language, source})}>Xóa bộ lọc</Link>}
+              </form>
+              <Link href="/cong-cu">Tạo ảnh bản tin</Link>
+            </div>
           </details>
         </div>
       </header>
-      {story ? <>
-        <SwipeStory id={story.id} lang={language} previous={previous} next={next} canNavigate={Boolean(previousUrl || nextUrl)}>
+      {story ?
+        <SwipeStory id={story.id} lang={language} previousUrl={previousUrl} nextUrl={nextUrl} onNavigate={url => router.push(url)}>
           <div className="visual">
             <StoryPhoto story={story} publisher={publisher}/>
           </div>
@@ -112,17 +123,7 @@ export default function MainFeed({ filters, sources, story, failed, missingStory
             <a className="read-original" href={story.source_url} target="_blank" rel="noopener noreferrer" lang="vi">
               Đọc chi tiết <ArrowUpRight size={16}/></a>
           </footer>
-        </SwipeStory>
-        <nav className="pager" aria-label="Chuyển bản tin">
-          {previousUrl ? <Link ref={previous} href={previousUrl} aria-label="Tin trước" prefetch><ArrowLeft size={18}/> Tin trước</Link>
-            : <button disabled aria-label="Tin trước"><ArrowLeft size={18}/> Tin trước</button>}
-          <div className="pager-status"><span aria-live="polite">Tin {position} / {count}</span>
-            {(previousUrl || nextUrl) && <small className="swipe-hint">Vuốt ngang</small>}
-          </div>
-          {nextUrl ? <Link ref={next} href={nextUrl} aria-label="Tin tiếp theo" prefetch>Tin tiếp <ArrowRight size={18}/></Link>
-            : <button disabled aria-label="Tin tiếp theo">Tin tiếp <ArrowRight size={18}/></button>}
-        </nav>
-      </> : <div className="empty" role="status">
+        </SwipeStory> : <div className="empty" role="status">
         <h1>{failed ? "Chưa tải được bản tin" : missingStory ? "Bản tin này không còn trong kênh" : q || category ? "Không tìm thấy tin phù hợp" : "Chưa có tin mới"}</h1>
         <a href={readerUrl({language, source: failed ? source : ""})}>{failed ? "Thử tải lại" : "Xem tất cả tin trong kênh"}</a>
       </div>}
