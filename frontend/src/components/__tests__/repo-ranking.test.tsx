@@ -1,21 +1,29 @@
 import { render, screen, within } from "@testing-library/react";
 import { describe, it, expect } from "vitest";
 import RepoRanking from "../RepoRanking";
-import { rankingRowUrl, type Board, type Repo } from "@/lib/github";
+import { repositoryUrl, type Board, type Repo } from "@/lib/github";
 
 const repo: Repo = {full_name:"Octo/Planet", description:"Planet viewer", language:"Go", rank:1, stars:120, forks:1, gain:0, days:4};
 const board: Board = {period:"day", observed_days: null, updated_at:null, items:[repo, {...repo,full_name:"Octo/Moon",rank:2,gain:30,days:2}]};
 
 describe("GitHub ranking index", () => {
-  it("keeps source order, opens details directly and exposes the swipe deck separately", () => {
+  it("links each ranked row directly to its matching GitHub repository", () => {
     render(<RepoRanking board={board} period="day"/>);
     const rows = within(screen.getByRole("table")).getAllByRole("row");
-    const link = within(rows[1]).getByRole("link", {name:"Chi tiết Octo/Planet"});
-    expect(link.getAttribute("href")).toBe("/github/Octo/Planet?period=day");
+    for (const [index, item] of board.items.entries()) {
+      const row = within(rows[index + 1]);
+      const link = row.getByRole("link", {name: `Mở ${item.full_name} trên GitHub`});
+      expect(link.getAttribute("href")).toBe(`https://github.com/${item.full_name}`);
+      expect(row.getAllByRole("link")).toHaveLength(1);
+    }
     expect(within(rows[1]).getByText("+0")).toBeDefined();
-    expect(within(rows[2]).getByRole("link").textContent).toBe("Moon");
-    expect(screen.getByRole("link",{name:"Xem từng repo"}).getAttribute("href")).toBe("/github?period=day&story=Octo%2FPlanet");
-    expect(rankingRowUrl("day",repo.full_name)).toBe("/github?period=day#" + rows[1].id);
+    expect(screen.queryByRole("link", {name: "Xem từng repo"})).toBeNull();
+  });
+  it("limits legacy repository redirects to owner/repo names on GitHub", () => {
+    expect(repositoryUrl("Octo/my.repo-v2")).toBe("https://github.com/Octo/my.repo-v2");
+    for (const invalid of ["octo", "a/..", "a/b/c", "//example.com", "a/b?next=other"]) {
+      expect(repositoryUrl(invalid)).toBeUndefined();
+    }
   });
   it("uses distinct days and shows coverage for the yearly ranking", () => {
     render(<RepoRanking board={{...board, period:"year", observed_days:7}} period="year"/>);

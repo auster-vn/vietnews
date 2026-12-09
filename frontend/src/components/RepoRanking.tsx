@@ -1,9 +1,7 @@
-import Link from "next/link";
-import { Layers } from "lucide-react";
 import ReaderHeader from "./ReaderHeader";
 import OwnerImage from "./OwnerImage";
 import RepoPeriods from "./RepoPeriods";
-import { boardUrl, date, detailUrl, number, periods, rowId, type Board, type Period } from "@/lib/github";
+import { boardUrl, date, number, periods, repositoryUrl, rowId, type Board, type Period } from "@/lib/github";
 
 const metricLabel = {day: "Sao hôm nay", month: "Sao trong tháng", year: "Ngày Trending"};
 
@@ -13,14 +11,12 @@ export default function RepoRanking({board, period}: {board: Board | null; perio
     <ReaderHeader edition="github"><div className="tools"><RepoPeriods period={period}/></div></ReaderHeader>
     <section className="ranking-sheet" aria-labelledby="ranking-title">
       <header className="ranking-heading">
-        <div><h1 id="ranking-title">GitHub Trending</h1>
-          {board && <p className="ranking-meta">
-            <span>{number(rows.length)} repo</span>
-            {period === "year" && <span>Đã ghi nhận {number(board.observed_days)}/365 ngày</span>}
-            {board.updated_at && <time dateTime={board.updated_at}>Cập nhật {date(board.updated_at)}</time>}
-          </p>}
-        </div>
-        {rows.length > 0 && <Link className="ranking-read" href={boardUrl(period, rows[0].full_name)}><Layers size={16} aria-hidden="true"/> Xem từng repo</Link>}
+        <h1 id="ranking-title">GitHub Trending</h1>
+        {board && <p className="ranking-meta">
+          <span>{number(rows.length)} repo</span>
+          {period === "year" && <span>Đã ghi nhận {number(board.observed_days)}/365 ngày</span>}
+          {board.updated_at && <time dateTime={board.updated_at}>Cập nhật {date(board.updated_at)}</time>}
+        </p>}
       </header>
       {rows.length ? <table className="ranking-table">
         <caption className="sr-only">{`Bảng xếp hạng GitHub theo ${periods[period].toLowerCase()}`}</caption>
@@ -36,11 +32,11 @@ export default function RepoRanking({board, period}: {board: Board | null; perio
             <td className="rank-col">{repo.rank}</td>
             <th scope="row">
               <div className="rank-project">
-                <OwnerImage owner={owner} compact/>
+                <OwnerImage owner={owner}/>
                 <div className="rank-project-copy">
                   <span className="rank-owner">{owner}</span>
-                  <Link prefetch={false} className="rank-project-link" href={detailUrl(period,repo.full_name)}
-                    aria-label={`Chi tiết ${repo.full_name}`}>{name}</Link>
+                  <a className="rank-project-link" href={repositoryUrl(repo.full_name)}
+                    aria-label={`Mở ${repo.full_name} trên GitHub`}>{name}</a>
                   {repo.description && <span className="rank-desc" dir="auto">{repo.description}</span>}
                 </div>
               </div>

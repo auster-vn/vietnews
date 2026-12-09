@@ -22,7 +22,7 @@ Bản dịch ưu tiên gói Anh–Việt trên thiết bị. Trình duyệt hỗ
 
 ### GitHub Trending
 
-Mở **GitHub** để xem bảng xếp hạng ngày, tháng hoặc năm. Bấm vào một dòng để mở hồ sơ repo. Nút quay về đưa bạn đến đúng dòng trong bảng của kỳ đã chọn. Chọn **Xem từng repo** nếu muốn vuốt trái/phải giữa các thẻ hoặc chuyển nhanh bằng ô **Hạng**. Mỗi thẻ có ảnh chủ sở hữu, mô tả, ngôn ngữ chính, số sao và lượt fork. **Chi tiết repo** mở lịch sử thứ hạng đã quan sát, thông tin dự án và liên kết README.
+Mở **GitHub** để xem bảng xếp hạng ngày, tháng hoặc năm. Bấm vào bất kỳ vị trí nào trên dòng của một repo để mở dự án đó trực tiếp trên GitHub. Dùng nút quay lại của trình duyệt để trở về bảng.
 
 | Kỳ | Cách xếp hạng |
 | --- | --- |
