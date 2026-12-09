@@ -1,170 +1,181 @@
-# VietNews 📰
-> **An Automated Real-Time Hot News Aggregator & Infographics Generation Pipeline.**
+# VietNews
 
-[![Vercel Deployment](https://img.shields.io/badge/Deploy-Vercel-000000?style=flat-square&logo=vercel&logoColor=white)](https://vietnews-seven.vercel.app/)
-[![Python Version](https://img.shields.io/badge/Python-3.12%2B-blue?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
-[![Node Version](https://img.shields.io/badge/Node.js-18%2B-green?style=flat-square&logo=node.js&logoColor=white)](https://nodejs.org/)
-[![Docker Support](https://img.shields.io/badge/Docker-Supported-blue?style=flat-square&logo=docker&logoColor=white)](https://www.docker.com/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](https://opensource.org/licenses/MIT)
+VietNews là ứng dụng đọc nhanh tin Việt Nam và quốc tế. Mỗi màn hình hiển thị một bài với ảnh giữ nguyên tỉ lệ, tiêu đề, phần tóm tắt và liên kết tới báo nguồn. Người đọc có thể chọn báo, vuốt để chuyển tin và đọc bản dịch tiếng Việt của các bài quốc tế.
 
-**Live Demo**: [https://vietnews-seven.vercel.app/](https://vietnews-seven.vercel.app/)
+[Đọc Báo Việt](https://vietnews-seven.vercel.app/) · [Đọc tin Thế giới](https://vietnews-seven.vercel.app/?language=en) · [Tài liệu API](https://vietnews-m6tg.onrender.com/docs) · [Trạng thái pipeline](https://vietnews-m6tg.onrender.com/api/pipeline/status)
 
----
+[Chạy cục bộ](#chạy-cục-bộ) · [Pipeline dữ liệu](#pipeline-dữ-liệu) · [API](#api) · [Triển khai và vận hành](#triển-khai-và-vận-hành) · [Kiểm thử](#kiểm-thử)
 
-## 📖 Introduction
-VietNews is a chronological news reader. The Vietnamese edition includes VietnamPlus, VnExpress and Tuổi Trẻ. The English world edition includes BBC News and DW. Select a publisher and read one story at a time. Each screen shows a photo, headline, short briefing and an explicit link to read the full article at its publisher. Swipe the story, use the left/right keys, or open the options menu to turn the page. Each story has a shareable URL.
+## Đọc tin
 
-In the world edition, **Dịch sang tiếng Việt** translates the current headline and briefing and remembers the reading language when moving to another story. **Xem bản gốc** restores the English copy. The reader uses an available on-device English–Vietnamese translator. Compatible browsers can download the language pack from the options menu. Other sessions request only the visible public text from MyMemory. The tab caches successful translations by source text. If the service is offline or reaches its anonymous quota, the English card stays readable. **Đọc bản dịch** opens the article inside VietNews. As the reader scrolls, the visible paragraphs and nearby text are translated in order. The original text and publisher link stay available when a translation or part of the source article is unavailable. [MyMemory usage limits](https://mymemory.translated.net/doc/usagelimits.php)
+| Kênh | Nguồn có thể chọn | Giá trị tham số `source` |
+| --- | --- | --- |
+| Báo Việt | VietnamPlus, VnExpress, Tuổi Trẻ | `vietnamplus`, `vnexpress`, `tuoitre` |
+| Thế giới (tiếng Anh) | BBC News, DW | `bbc`, `dw` |
 
-### Ingestion and reading
+- **Chuyển bài.** Vuốt trái để đọc tin tiếp, vuốt phải để quay lại. Trên máy tính, dùng phím ←/→ hoặc mở menu tùy chọn. Địa chỉ trang cập nhật theo từng bài để có thể chia sẻ đúng tin.
+- **Tìm và lọc.** Chọn kênh và nguồn báo trước. Bộ lọc chuyên mục và tìm kiếm áp dụng trên nhóm tối đa 100 bài đã tải. Chuyển giữa các bài trong nhóm diễn ra ngay trên thiết bị.
+- **Dịch tin quốc tế.** Chọn **Dịch sang tiếng Việt** để dịch tiêu đề và tóm tắt. VietNews ghi nhớ ngôn ngữ khi chuyển bài. Chọn **Đọc bản dịch** để đọc phần nội dung đã thu thập ngay trong ứng dụng. Các đoạn được dịch khi cuộn đến. Người đọc có thể chuyển về tiếng Anh hoặc mở bài gốc.
+- **Tạo ảnh bản tin.** Dán liên kết một bài VietnamPlus để tạo ảnh PNG có tiêu đề và phần tóm tắt. [Mở công cụ tạo ảnh](https://vietnews-seven.vercel.app/cong-cu)
 
-| Layer | Storage and purpose |
-| --- | --- |
-| Bronze | `bronze.inputs` keeps compressed original RSS and publisher HTML, URL, capture time and SHA-256. Consecutive identical feeds reuse one snapshot. Invalid XML is retained as rejected. |
-| Silver | `silver.articles` exposes normalized articles with stable UUIDs and canonical URLs. Its underlying table is `public.articles`, shared with the renderer. Feed changes, editorial paragraphs, original photos and capture IDs are recorded here. Existing articles keep their IDs. |
-| Gold | `gold.reader_cards` projects the last three days of news for the public feed. It chooses the editorial lead and photo, then falls back to RSS and the existing rendered graphic. Reads see committed Silver changes immediately. |
+Bản dịch ưu tiên gói Anh–Việt trên thiết bị. Trình duyệt hỗ trợ sẽ hiển thị tùy chọn tải gói trong menu. Khi cần dịch trực tuyến, ứng dụng gửi phần văn bản đang đọc và các đoạn kế tiếp đến MyMemory. Bản dịch được lưu đệm trong phiên của tab. Nếu dịch vụ hết hạn mức hoặc báo nguồn chỉ cung cấp phần giới thiệu, người đọc vẫn có thể mở bài gốc. [Hạn mức của MyMemory](https://mymemory.translated.net/doc/usagelimits.php)
 
-At startup and every 20 minutes the service fetches up to four publisher feeds concurrently. It commits each raw RSS snapshot before parsing. PostgreSQL serializes promotion by publisher and commits the article batch and its checkpoint together. The next crawl retries interrupted batches even if a publisher is down. Detail workers checkpoint separately so the feed can publish headlines while a page is unavailable. A retry can recover an already archived page. Completed and rejected inputs expire after three days. Pending inputs survive cleanup.
+## Chạy cục bộ
 
-The existing GET/POST `/internal/crawl` endpoint accepts the same credential and responds immediately. `GET /api/pipeline/status` returns counts and latest capture times by publisher, kind and state, plus Silver and Gold totals. To replay a retained feed offline, run `python -m backend.src.etl.replay SNAPSHOT_ID` from the repository root. Find IDs in `bronze.inputs` where `kind='feed'`. Replaying an older snapshot preserves newer feed edits. Original bytes collected before the archive was introduced cannot be reconstructed.
+Dùng **Python 3.12**, **uv**, **Node.js 22.13 trở lên trong nhánh 22.x** và **npm**. Cấu hình mặc định lưu bài viết trong `vietnews.json`, lưu dữ liệu thô trong `vietnews.json.bronze.sqlite3` và ghi ảnh PNG vào `frontend/public/uploads/`. Có thể chạy trình đọc và tạo ảnh bằng dữ liệu cục bộ ngay sau khi cài đặt.
 
-Without Neon, the renderer and Silver use `vietnews.json`, Bronze uses a SQLite file beside it and the API applies the Gold projection locally. To test the actual SQL migration, set `VIETNEWS_TEST_DATABASE_URL` to a disposable PostgreSQL database when running the backend tests.
+**1. Lấy mã nguồn và cài các thành phần.** Chạy các lệnh sau trong terminal. Những lệnh ở các phần tiếp theo đều bắt đầu từ thư mục gốc `vietnews/`.
 
-The reader loads a window of up to 100 compact cards for the selected language, publisher and filters. It switches cards in that window locally, updates the shareable URL and prepares the next photo when data saving is off. `GET /api/sources`, `GET /api/articles` and the on-demand rendering tool at `/cong-cu` remain available.
+```bash
+git clone https://github.com/auster-vn/vietnews.git
+cd vietnews
+uv sync --project backend --frozen
+npm --prefix renderer ci
+npm --prefix renderer run build
+npm --prefix frontend ci
+```
 
----
+**2. Khởi động API.** Mở terminal thứ nhất. Bộ lập lịch bắt đầu lấy RSS khi API khởi động, nên lần chạy đầu có thể cần một lúc mới có tin.
 
-## 📐 System Architecture
+```bash
+uv run --project backend python -m uvicorn backend.src.api.main:app --port 8000
+```
+
+**3. Khởi động giao diện.** Mở terminal thứ hai ở thư mục gốc.
+
+```bash
+npm --prefix frontend run dev
+```
+
+Mở [trình đọc cục bộ](http://localhost:3000). Để kiểm tra lượt thu thập đầu tiên, xem [trạng thái pipeline](http://localhost:8000/api/pipeline/status). Trường `gold.reader_cards` cho biết số tin hiện đủ điều kiện hiển thị.
+
+## Pipeline dữ liệu
 
 ```mermaid
 flowchart TD
-    F[Publisher RSS] --> B[(Bronze inputs)]
-    P[Publisher HTML] --> B
-    B --> S[(Silver articles)]
-    S --> R[Image renderer]
-    R --> S
-    S --> G[Gold reader cards]
-    G --> A[Articles API]
-    A --> D[Single-story reader]
+    P["RSS và trang bài viết"] --> B["Bronze · bản gốc"]
+    B --> S["Silver · bài chuẩn hóa"]
+    S --> G["Gold · thẻ tin"]
+    S --> R["Bộ tạo ảnh PNG"]
+    R -->|"URL ảnh đã tạo"| S
+    G --> A["FastAPI"]
+    S -->|"Nội dung chi tiết"| A
+    A --> F["Trình đọc Next.js"]
 ```
 
----
+| Lớp | Dữ liệu | Cách xử lý |
+| --- | --- | --- |
+| **Bronze** | `bronze.inputs` lưu RSS và HTML gốc đã nén cùng nguồn, URL, thời điểm lấy và SHA-256. | Ghi RSS trước khi phân tích. Hai lần lấy liên tiếp cùng nguồn, cùng nội dung và cùng giới hạn dùng chung một bản ghi. RSS lỗi được đánh dấu `rejected`. |
+| **Silver** | `silver.articles` là view trên `public.articles`, bảng mà API và bộ tạo ảnh cùng sử dụng. | Chuẩn hóa URL, tiêu đề, thời gian xuất bản và chuyên mục. Cập nhật bài trùng URL với cùng UUID. Bước đọc trang báo bổ sung đoạn dẫn, nội dung và ảnh gốc. |
+| **Gold** | `gold.reader_cards` là view phục vụ các bài có tiêu đề, xuất bản trong ba ngày gần nhất. | Ưu tiên đoạn dẫn và ảnh từ trang bài viết, sau đó dùng dữ liệu RSS. Ảnh PNG do VietNews tạo là phương án dự phòng tiếp theo. |
 
-## 🛠️ Technology Stack
+Với PostgreSQL, việc cập nhật Silver và đánh dấu RSS đã xử lý diễn ra trong cùng một giao dịch. Nếu tiến trình dừng giữa chừng, lượt tiếp theo tiếp tục từ trạng thái `pending`. Mỗi lượt thu thập dọn các bản Bronze quá ba ngày đã xử lý, bị từ chối hoặc đã lưu trữ. Các bản đang chờ vẫn được giữ để thử lại. [Mã pipeline](backend/src/etl/pipeline.py) · [Định nghĩa ba lớp](backend/src/db/medallion.sql)
 
-- **Frontend:** Next.js (TypeScript, TailwindCSS, Framer Motion)
-- **Backend:** FastAPI (Python, Uvicorn, APScheduler)
-- **Renderer Engine:** Node.js (TypeScript, Satori, Resvg)
-- **Databases:** Neon PostgreSQL or local JSON
-- **Media Delivery:** Cloudinary CDN
+Bộ tạo ảnh dùng Satori và resvg để dựng PNG. Mỗi lượt chạy theo lô chọn tối đa năm bài chưa có ảnh đồ họa, với `hot_score >= 60`. Ở chế độ PostgreSQL, ảnh được tải lên Cloudinary và URL được ghi lại vào bài. [Mã bộ tạo ảnh](renderer/src/cloudinary_uploader.ts)
 
----
+## API
 
-## 🚀 Getting Started
+Tất cả đường dẫn trong bảng đều tính từ địa chỉ backend. FastAPI cung cấp giao diện thử yêu cầu và đặc tả máy đọc được. [Swagger UI](https://vietnews-m6tg.onrender.com/docs) · [OpenAPI JSON](https://vietnews-m6tg.onrender.com/openapi.json)
 
-Follow these steps to run a copy of the project locally or deploy it to production.
+| Phương thức và đường dẫn | Công dụng |
+| --- | --- |
+| `GET /health` | Kiểm tra tiến trình API có phản hồi. |
+| `GET /api/sources` | Trả về tên báo, mã nguồn và ngôn ngữ. |
+| `GET /api/articles` | Đọc thẻ tin Gold. Hỗ trợ `language`, `source`, `category`, `hot`, `limit` (1–100, mặc định 20) và `around` (UUID của bài cần mở). |
+| `GET /api/articles/{article_id}/reader` | Lấy đoạn dẫn, ảnh và các đoạn nội dung. Trả `404` khi thiếu bài, hoặc `503` nếu cần lấy từ báo nguồn nhưng nguồn tạm thời không phản hồi. |
+| `GET /api/banner` | Lấy tối đa năm bài đã có ảnh đồ họa và xuất bản trong 24 giờ gần nhất, ưu tiên điểm nóng cao. |
+| `GET /api/pipeline/status` | Xem số bản Bronze và lần lấy gần nhất theo nguồn, loại, trạng thái, cùng tổng số bài Silver và thẻ Gold. |
+| `GET` hoặc `POST /internal/crawl` | Xác thực cron, khởi chạy thu thập và tạo ảnh ở luồng nền. |
+| `POST /api/articles/crawl-now` | Nhận JSON `{"url":"…"}` chứa URL một bài VietnamPlus và trả về bản ghi sau bước tạo ảnh. |
+| `POST /api/articles/crawl-hot-now` | Làm mới RSS, trả tối đa 50 bài mới nhất và tiếp tục lấy chi tiết, tạo ảnh ở nền. |
+| `POST /api/articles/cleanup` | Xóa bài cũ hơn `days` ngày, mặc định 3, tối thiểu 1. |
 
-### Prerequisites
-Make sure you have installed:
-- **Python** $\ge 3.12$ (using `uv` package manager is highly recommended)
-- **Node.js** $\ge 18$ & npm
-- A PostgreSQL database (Neon Postgres free instance recommended)
-- A Cloudinary account (Free tier)
+Lệnh sau lấy ba tin mới nhất từ BBC trong môi trường cục bộ.
 
----
+```bash
+curl -fsS 'http://localhost:8000/api/articles?language=en&source=bbc&limit=3'
+```
 
-### Installation & Local Setup
+## Triển khai và vận hành
 
-1. **Clone the Repository:**
-   ```bash
-   git clone https://github.com/auster-vn/vietnews.git
-   cd vietnews
-   ```
+Triển khai **backend và bộ tạo ảnh** trên Render bằng [Dockerfile ở thư mục gốc](Dockerfile). Container chạy migration PostgreSQL rồi mở API trên cổng `8000`. Triển khai **giao diện Next.js** trên Vercel với Root Directory là `frontend`. [Mã giao diện](frontend/src/app) · [Mã API](backend/src/api/main.py)
 
-2. **Configure Environment Variables:**
-   Create a `.env` file in the root folder of the project:
-   ```env
-   # Neon Postgres DB
-   NEON_DATABASE_URL=postgresql://user:password@host/dbname?sslmode=require
-   
-   # Cloudinary Media Storage
-   CLOUDINARY_CLOUD_NAME=your-cloud-name
-   CLOUDINARY_API_KEY=your-api-key
-   CLOUDINARY_API_SECRET=your-api-secret
+| Biến môi trường | Đặt ở đâu | Khi nào dùng |
+| --- | --- | --- |
+| `NEON_DATABASE_URL` | Backend và bộ tạo ảnh trên Render | Chuỗi kết nối PostgreSQL để lưu dữ liệu bền vững. Để trống khi dùng kho JSON cục bộ. |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Backend và bộ tạo ảnh trên Render | Bộ tạo ảnh dùng cả ba giá trị để xuất bản PNG ở chế độ PostgreSQL. |
+| `INTERNAL_CRON_SECRET` | Backend trên Render và dịch vụ gọi cron | Giá trị đối chiếu với header `X-Cron-Token` của `/internal/crawl`. |
+| `NEXT_PUBLIC_API_URL` | Frontend trên Vercel | URL backend truy cập được từ trình duyệt. Công cụ `/cong-cu` sử dụng biến này. Trình đọc cũng dùng giá trị này nếu chưa có `VIETNEWS_API_URL`. |
+| `VIETNEWS_API_URL` | Phía máy chủ Next.js trên Vercel | Tùy chọn ghi đè URL mà máy chủ dùng để lấy tin. Mặc định cuối cùng là `http://localhost:8000`. |
 
-   # API Gateways & Credentials
-   NEXT_PUBLIC_API_URL=http://localhost:8000
-   INTERNAL_CRON_SECRET=your-secure-cron-secret
-   ```
+Khi phát triển với PostgreSQL, đặt cấu hình backend trong `.env` ở thư mục gốc và cấu hình Next.js trong `frontend/.env.local`. Chạy migration trước khi khởi động API.
 
-3. **Install Dependencies & Build Components:**
-   * **Backend & Scraper:**
-     ```bash
-     cd backend
-     uv pip install -r requirements.txt
-     ```
-   * **Renderer Engine:**
-     ```bash
-     cd ../renderer
-     npm install
-     npm run build
-     ```
-   * **Frontend Application:**
-     ```bash
-     cd ../frontend
-     npm install
-     ```
+```bash
+uv run --project backend python -m backend.src.db.migrations
+```
 
-4. **Initialize Database Tables:**
-   Run migrations to create the necessary tables in your Postgres database:
-   ```bash
-   cd ../backend
-   PYTHONPATH=.. uv run python src/db/migrations.py
-   ```
+### Lịch thu thập và cron bên ngoài
 
-5. **Run Locally:**
-   * **Start Backend Server:**
-     ```bash
-     cd ../backend
-     PYTHONPATH=.. uv run uvicorn backend.src.api.main:app --port 8000 --reload
-     ```
-   * **Start Frontend Server:**
-     ```bash
-     cd ../frontend
-     npm run dev
-     ```
+| Tác nhân | Thời điểm | Công việc |
+| --- | --- | --- |
+| APScheduler trong backend | Khi khởi động và mỗi 20 phút | Lấy RSS của năm nguồn, sau đó bổ sung nội dung và ảnh cho các bài đang chờ. |
+| APScheduler trong backend | Mỗi 6 giờ | Dọn bài cũ, chạy ETL và gọi bộ tạo ảnh. |
+| Dịch vụ cron bên ngoài | Theo lịch người vận hành cấu hình | Gọi `/internal/crawl` để kích hoạt tác vụ dọn bài, ETL và tạo ảnh. |
+| GitHub Actions | Theo biểu thức `*/10 * * * *` | Gửi yêu cầu tới `/health` và trang chủ để kiểm tra phản hồi. [Workflow Keep Alive](.github/workflows/keep_alive.yml) |
 
----
+Để gọi cron từ shell, đặt `VIETNEWS_BACKEND_URL` thành địa chỉ backend và xuất giá trị `INTERNAL_CRON_SECRET` tương ứng trước khi chạy lệnh sau.
 
-## ☁️ Deployment Guide
+```bash
+curl -fsS -X POST -H "X-Cron-Token: ${INTERNAL_CRON_SECRET}" "${VIETNEWS_BACKEND_URL}/internal/crawl"
+```
 
-VietNews is designed to run completely on **Free Tiers** without exceeding limits:
+Phản hồi `200 {"status":"ok"}` xác nhận API đã nhận tác vụ. Theo dõi kết quả qua `/api/pipeline/status` và log của backend. Mã `401` cho biết secret trên backend chưa được đặt hoặc token gửi tới không khớp. Các cron đã cấu hình với tham số `token` hoặc `secret` cũng được hỗ trợ. Việc xác thực bằng token hiện áp dụng cho `/internal/crawl`. Ba route `POST /api/articles/…` trong bảng API có thể được gọi trực tiếp.
 
-### 1. Backend & Satori Renderer (Render.com)
-Deploy both components in a single container using our unified root [Dockerfile](file:///home/cp/Documents/Feed/vietnews/Dockerfile):
-- Create a new **Web Service** on Render and select **Docker** runtime.
-- Connect your GitHub Repository.
-- In **Environment Variables**, paste all credentials from the `.env` file.
-- Spin up on the **Free Instance** (costs $0/month).
+### Xử lý lại một bản RSS đã lưu
 
-### 2. Frontend Next.js Dashboard (Vercel)
-- Create a new project on Vercel and import your repository.
-- Edit the **Root Directory** settings to point to **`frontend`**.
-- Add the environment variable:
-  - `NEXT_PUBLIC_API_URL` = URL of your Render backend.
-- Deploy.
+Trong PostgreSQL, lấy ID của một bản RSS từ Bronze. Truy vấn sau liệt kê năm bản gần nhất.
 
-### 3. Setup Automation Trigger (cron-job.org)
-To prevent the Render free tier from sleeping and trigger data crawls every 6 hours:
-- Register on [cron-job.org](https://cron-job.org/) and create a new cronjob.
-- Set the target URL to: `https://your-render-backend-url.onrender.com/internal/crawl`
-- Set execution schedule to: **Every 6 hours** (`0 */6 * * *`).
-- In **Advanced Settings**, set **Request Method** to `POST`.
-- Add a Header:
-  - **Key**: `X-Cron-Token`
-  - **Value**: Value of your `INTERNAL_CRON_SECRET`.
+```sql
+SELECT id, source, state, to_timestamp(captured_at) AS captured
+FROM bronze.inputs
+WHERE kind = 'feed'
+ORDER BY captured_at DESC
+LIMIT 5;
+```
 
----
+Đặt `SNAPSHOT_ID` bằng ID vừa chọn. Lệnh sau đọc chuỗi kết nối PostgreSQL từ `.env`.
 
-## 📜 License
-Distributed under the MIT License. See `LICENSE` for details.
+```bash
+uv run --project backend --env-file .env python -m backend.src.etl.replay "${SNAPSHOT_ID}"
+```
+
+Lệnh đọc lại RSS đã lưu và cập nhật Silver, đồng thời giữ các chỉnh sửa nguồn mới hơn. Ở chế độ cục bộ, dùng bảng `inputs` trong `vietnews.json.bronze.sqlite3` để tra ID rồi chạy cùng lệnh, bỏ tùy chọn `--env-file .env`.
+
+## Kiểm thử
+
+Sau bước cài đặt, chạy bộ kiểm thử và build giao diện từ thư mục gốc.
+
+```bash
+uv run --project backend python -m pytest backend/tests -q
+npm --prefix renderer test
+npm --prefix frontend test
+npm --prefix frontend run build
+```
+
+Bộ kiểm thử backend bao gồm thu thập RSS, chuẩn hóa, phục hồi và xử lý lại dữ liệu. Đặt `VIETNEWS_TEST_DATABASE_URL` trỏ tới một cơ sở dữ liệu PostgreSQL riêng cho kiểm thử để chạy cả bài test migration và luồng Bronze → Silver → Gold trên PostgreSQL. GitHub Actions thực hiện bước này với PostgreSQL 16 và chạy Vitest cho cả giao diện lẫn bộ tạo ảnh. [Workflow CI](.github/workflows/ci.yml)
+
+Khi API và giao diện đã khởi động, chạy kiểm tra nhanh danh sách tin, banner và trang chủ. Có thể truyền lần lượt URL backend và frontend để kiểm tra một bản triển khai khác.
+
+```bash
+bash scripts/smoke_test.sh http://localhost:8000 http://localhost:3000
+```
+
+### Bổ sung nguồn báo
+
+1. Khai báo mã nguồn, tên hiển thị, ngôn ngữ, URL RSS và các tên miền bài viết trong `SOURCES`. [Danh mục nguồn](backend/src/scraper/feeds.py)
+2. Khai báo bộ chọn HTML cho đoạn dẫn, thân bài và ảnh chính trong `LEAD`, `BODY` và `PHOTOS`. Nếu cần tối ưu ảnh qua Next.js, bổ sung tên miền CDN của báo. [Bộ đọc trang báo](backend/src/scraper/reader.py) · [Cấu hình tên miền ảnh](frontend/image-hosts.mjs)
+3. Dùng mẫu RSS và HTML để kiểm tra URL chuẩn, ngày xuất bản, nội dung và ảnh. Chạy lại kiểm thử rồi xác nhận nguồn mới xuất hiện trong `GET /api/sources` và trả đúng bài khi lọc theo `source`. [Test RSS](backend/tests/test_feeds.py) · [Test nội dung bài](backend/tests/test_reader.py)
+
+## Giấy phép
+
+MIT.
