@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import subprocess
 import os
 import logging
+from backend.src.etl.github_trends import refresh_trends
 from backend.src.etl.pipeline import ETLPipeline
 from backend.src.db.neon import NeonDBClient, renderer_write_guard
 from pathlib import Path
@@ -26,6 +27,10 @@ def render_articles(article_id=None):
         logger.error("Renderer failed: %s", result.stderr)
 
 
+def refresh_github():
+    refresh_trends(NeonDBClient())
+
+
 def run_crawl_and_render():
     try:
         NeonDBClient().delete_old_articles(days=3)
@@ -34,6 +39,7 @@ def run_crawl_and_render():
         render_articles()
     except Exception:
         logger.exception("Scheduled crawl failed")
+    refresh_github()
 
 
 def refresh_feeds():
@@ -45,6 +51,8 @@ def start_scheduler():
         scheduler.add_job(refresh_feeds, "interval", minutes=20, id="feed_refresh",
                           next_run_time=datetime.now(timezone.utc), replace_existing=True, coalesce=True)
         scheduler.add_job(run_crawl_and_render, "interval", hours=6, id="crawl_job", replace_existing=True)
+        scheduler.add_job(refresh_github, "interval", hours=3, id="github_trending",
+                          next_run_time=datetime.now(timezone.utc), replace_existing=True, coalesce=True)
         scheduler.start()
         logger.info("Background scheduler started successfully.")
 

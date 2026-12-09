@@ -2,7 +2,7 @@
 
 VietNews là ứng dụng đọc nhanh tin Việt Nam và quốc tế. Mỗi màn hình hiển thị một bài với ảnh giữ nguyên tỉ lệ, tiêu đề, phần tóm tắt và liên kết tới báo nguồn. Người đọc có thể chọn báo, vuốt để chuyển tin và đọc bản dịch tiếng Việt của các bài quốc tế.
 
-[Đọc Báo Việt](https://vietnews-seven.vercel.app/) · [Đọc tin Thế giới](https://vietnews-seven.vercel.app/?language=en) · [Tài liệu API](https://vietnews-m6tg.onrender.com/docs) · [Trạng thái pipeline](https://vietnews-m6tg.onrender.com/api/pipeline/status)
+[Đọc Báo Việt](https://vietnews-seven.vercel.app/) · [Đọc tin Thế giới](https://vietnews-seven.vercel.app/?language=en) · [GitHub Trending](https://vietnews-seven.vercel.app/github) · [Tài liệu API](https://vietnews-m6tg.onrender.com/docs) · [Trạng thái pipeline](https://vietnews-m6tg.onrender.com/api/pipeline/status)
 
 [Chạy cục bộ](#chạy-cục-bộ) · [Pipeline dữ liệu](#pipeline-dữ-liệu) · [API](#api) · [Triển khai và vận hành](#triển-khai-và-vận-hành) · [Kiểm thử](#kiểm-thử)
 
@@ -19,6 +19,17 @@ VietNews là ứng dụng đọc nhanh tin Việt Nam và quốc tế. Mỗi mà
 - **Tạo ảnh bản tin.** Dán liên kết một bài VietnamPlus để tạo ảnh PNG có tiêu đề và phần tóm tắt. [Mở công cụ tạo ảnh](https://vietnews-seven.vercel.app/cong-cu)
 
 Bản dịch ưu tiên gói Anh–Việt trên thiết bị. Trình duyệt hỗ trợ sẽ hiển thị tùy chọn tải gói trong menu. Khi cần dịch trực tuyến, ứng dụng gửi phần văn bản đang đọc và các đoạn kế tiếp đến MyMemory. Bản dịch được lưu đệm trong phiên của tab. Nếu dịch vụ hết hạn mức hoặc báo nguồn chỉ cung cấp phần giới thiệu, người đọc vẫn có thể mở bài gốc. [Hạn mức của MyMemory](https://mymemory.translated.net/doc/usagelimits.php)
+
+### GitHub Trending
+
+Mở **GitHub** để xem từng repo, vuốt trái/phải hoặc chọn trực tiếp một mục trong ô **Hạng**. Mỗi thẻ có ảnh chủ sở hữu, mô tả, ngôn ngữ chính, số sao và lượt fork. **Chi tiết repo** mở lịch sử thứ hạng đã quan sát, thông tin dự án và liên kết README.
+
+| Kỳ | Cách xếp hạng |
+| --- | --- |
+| Ngày và tháng | Giữ thứ tự trên bảng Trending toàn cầu của GitHub tại lần thu thập thành công gần nhất. Số sao tăng trong kỳ lấy trực tiếp từ bảng tương ứng. |
+| Năm | Top 100 repo theo số ngày UTC riêng biệt có mặt trong bảng ngày trong 365 ngày gần nhất. Khi bằng nhau, ưu tiên hạng tốt nhất đã ghi nhận, rồi tên đầy đủ của repo. Giao diện hiển thị số ngày thực tế có dữ liệu trên 365. |
+
+Backend lấy hai trang Trending khi khởi động và mỗi ba giờ. Cron hiện có cũng kích hoạt bước này khi dữ liệu đến hạn. HTML gốc đi vào Bronze, các lần quan sát theo ngày vào `silver.github_trends` trên PostgreSQL hoặc SQLite cục bộ. Lỗi từ GitHub giữ lại bảng đã lưu. Lịch sử bắt đầu từ lần thu thập thành công đầu tiên. [Nguồn bảng xếp hạng](https://github.com/trending) · [Mã thu thập](backend/src/etl/github_trends.py)
 
 ## Chạy cục bộ
 
@@ -79,6 +90,8 @@ Tất cả đường dẫn trong bảng đều tính từ địa chỉ backend. 
 
 | Phương thức và đường dẫn | Công dụng |
 | --- | --- |
+| `GET /api/github/trending?period=day` | Chấp nhận `day`, `month` hoặc `year`. Lấy các repo theo hạng, thời điểm cập nhật và số ngày có dữ liệu của bảng năm. |
+| `GET /api/github/repos/{owner}/{repo}` | Xem thông tin đã thu thập, số ngày xuất hiện và tối đa bảy hạng ngày gần nhất của repo. |
 | `GET /health` | Kiểm tra tiến trình API có phản hồi. |
 | `GET /api/sources` | Trả về tên báo, mã nguồn và ngôn ngữ. |
 | `GET /api/articles` | Đọc thẻ tin Gold. Hỗ trợ `language`, `source`, `category`, `hot`, `limit` (1–100, mặc định 20) và `around` (UUID của bài cần mở). |

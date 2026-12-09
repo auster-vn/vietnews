@@ -255,6 +255,7 @@ def test_existing_cron_collects_every_recent_item_and_resumes_missing_details(cl
     mocker.patch("backend.src.api.scheduler.render_articles")
     feeds = {source.feed_url: source for source in SOURCES}
     requests = []
+    github_requests = []
     published = datetime.now(timezone.utc).isoformat()
     def respond(request):
         url = str(request.url)
@@ -270,6 +271,9 @@ def test_existing_cron_collects_every_recent_item_and_resumes_missing_details(cl
                 }.items():
                     SubElement(item, tag).text = text
             return httpx.Response(200, content=tostring(root))
+        if request.url.host == "github.com":
+            github_requests.append(url)
+            return httpx.Response(200, text='<article class="Box-row"><h2><a href="/test/repo">repo</a></h2></article>')
         requests.append(url)
         if url.endswith("story-23") and requests.count(url) == 1:
             return httpx.Response(503)
@@ -300,6 +304,8 @@ def test_existing_cron_collects_every_recent_item_and_resumes_missing_details(cl
     retry["reader_due_at"] = published
     db._write(rows)
     assert client.post("/internal/crawl", headers={"X-Cron-Token": "fixture-token"}).json() == {"status": "ok"}
+    assert github_requests == ["https://github.com/trending?since=daily", "https://github.com/trending?since=monthly"]
+    assert client.get("/api/github/trending?period=year").json()["items"][0]["days"] == 1
     assert len(requests) == 29 and requests[-1] == retry["source_url"]
     assert all(row["reader_due_at"] is None for row in db._read())
 
