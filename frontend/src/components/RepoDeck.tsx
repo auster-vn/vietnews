@@ -5,9 +5,10 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, ChevronDown, GitFork, Star } from "lucide-react";
 import ReaderHeader from "./ReaderHeader";
+import RepoPeriods from "./RepoPeriods";
 import OwnerImage from "./OwnerImage";
 import SwipeStory from "./SwipeStory";
-import { boardUrl, detailUrl, periods, date, number, type Board, type Period } from "@/lib/github";
+import { boardUrl, detailUrl, rankingRowUrl, date, number, type Board, type Period } from "@/lib/github";
 
 function openCard(url: string) { window.history.pushState(null, "", url); }
 
@@ -48,13 +49,11 @@ export default function RepoDeck({board, period}: {board: Board | null; period: 
         <button aria-label="Repo trước" title="Repo trước" disabled={!previous} onClick={() => previous && openCard(previous)}><ArrowLeft size={17}/></button>
         <button aria-label="Repo tiếp" title="Repo tiếp" disabled={!next} onClick={() => next && openCard(next)}><ArrowRight size={17}/></button>
       </nav>}
-      <nav className="period-tabs" aria-label="Kỳ xếp hạng">
-        {(Object.keys(periods) as Period[]).map(p => <Link key={p} href={boardUrl(p)} aria-current={p === period ? "page" : undefined}>{periods[p]}</Link>)}
-      </nav>
+      <RepoPeriods period={period}/>
     </div></ReaderHeader>
     {repo ? <SwipeStory id={repo.full_name} lang="vi" previousUrl={previous} nextUrl={next} onNavigate={openCard}>
       <div className="visual repo-plate">
-        <div className="plate-caption"><GitFork size={18} aria-hidden="true"/> GitHub Trending</div>
+        <a className="plate-caption deck-back" href={rankingRowUrl(period,repo.full_name)}><ArrowLeft size={16} aria-hidden="true"/> Bảng xếp hạng</a>
         <div className="plate-metric">
           <strong>{period !== "year" && gain != null ? "+" : ""}{number(gain)}</strong>
           <span>{period === "day" ? "sao hôm nay" : period === "month" ? "sao trong tháng" : "ngày vào Trending"}</span>
@@ -78,7 +77,7 @@ export default function RepoDeck({board, period}: {board: Board | null; period: 
       </div>
       <footer className="story-footer">
         <div className="byline">{period === "year" ? `Đã ghi nhận ${board?.observed_days}/365 ngày` : board?.updated_at && `Cập nhật ${date(board.updated_at)}`}</div>
-        <Link className="read-original" href={detailUrl(period, repo.full_name)}>Chi tiết repo <ArrowRight size={16}/></Link>
+        <Link className="read-original" href={detailUrl(period, repo.full_name, true)}>Chi tiết repo <ArrowRight size={16}/></Link>
       </footer>
     </SwipeStory> : <div className="empty">
       <h1>{!board ? "Chưa tải được bảng xếp hạng" : index < 0 ? "Repo đã rời bảng xếp hạng" : "Đang chờ dữ liệu GitHub"}</h1>
