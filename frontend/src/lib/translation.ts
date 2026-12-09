@@ -17,8 +17,14 @@ function nativeFactory() {
   return (window as Window & {Translator?: NativeFactory}).Translator;
 }
 
+let readyFactory: NativeFactory | undefined;
+
 export async function canInstallLanguagePack() {
-  const state = await nativeFactory()?.availability(languagePair);
+  // Probe outside the reading path. Some browsers expose Translator before the
+  // component manager is ready and never resolve the availability promise.
+  const factory = nativeFactory();
+  const state = await factory?.availability(languagePair);
+  readyFactory = state === "available" ? factory : undefined;
   return state === "downloadable" || state === "downloading";
 }
 
@@ -28,6 +34,7 @@ export async function installLanguagePack(signal: AbortSignal, onProgress: (perc
   const session = await factory.create({...languagePair, signal, monitor(events) {
     events.addEventListener("downloadprogress", event => onProgress(Math.round((event as ProgressEvent).loaded * 100)));
   }});
+  readyFactory = factory;
   session.destroy();
 }
 
@@ -87,6 +94,30 @@ export function translationChunks(text: string) {
 
 export class TranslationQuotaError extends Error {}
 
+async function tryInstalledPack(texts: string[], signal: AbortSignal) {
+  const factory = readyFactory;
+  if (!factory || factory !== nativeFactory() || signal.aborted) return;
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  signal.addEventListener("abort", cancel, {once: true});
+  const timeout = window.setTimeout(cancel, 4000);
+  const cancelled = new Promise<void>(resolve => controller.signal.addEventListener("abort", () => resolve(), {once: true}));
+  async function run(engine: NativeFactory) {
+    const native = await engine.create({...languagePair, signal: controller.signal});
+    try {
+      for (const text of texts) {
+        if (controller.signal.aborted) return;
+        const result = (await native.translate(text, {signal: controller.signal})).trim();
+        if (!result || controller.signal.aborted) return;
+        remember(text, result);
+      }
+    } finally { native.destroy(); }
+  }
+  try { await Promise.race([run(factory), cancelled]); }
+  catch { /* A missing or failed language pack can use the online provider. */ }
+  finally { clearTimeout(timeout); signal.removeEventListener("abort", cancel); cancel(); }
+}
+
 async function translateOnline(text: string, signal: AbortSignal) {
   if (Date.now() < retryAfter) throw new TranslationQuotaError();
   const parts: string[] = [];
@@ -127,23 +158,11 @@ export async function translateCard(title: string, brief: string, signal: AbortS
     } else missing.push(text);
   }
   if (missing.length) {
-    const factory = nativeFactory();
-    let native: NativeTranslator | undefined;
-    try {
-      if (factory && await factory.availability(languagePair) === "available") {
-        native = await factory.create({...languagePair, signal});
-        for (const text of missing) {
-          const result = (await native.translate(text, {signal})).trim();
-          if (!result) break;
-          remember(text, result);
-        }
-      }
-    } catch { /* An unavailable language pack can use the online provider. */ }
-    finally { native?.destroy(); }
-    for (const text of missing) {
-      if (signal.aborted) throw new DOMException("Translation cancelled", "AbortError");
-      if (!segments().has(text)) remember(text, await translateOnline(text, signal));
-    }
+    await tryInstalledPack(missing, signal);
+    if (signal.aborted) throw new DOMException("Translation cancelled", "AbortError");
+    await Promise.all(missing.filter(text => !texts.has(text)).map(async text => {
+      remember(text, await translateOnline(text, signal));
+    }));
   }
   const translated = cachedTranslation(title, brief);
   if (!translated) throw new Error("Incomplete translation");

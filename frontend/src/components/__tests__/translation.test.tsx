@@ -109,6 +109,14 @@ describe("World edition translation", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
+  it("can translate while the browser's language-pack availability check is stalled", async () => {
+    vi.stubGlobal("Translator", {availability: () => new Promise(() => {}), create: vi.fn()});
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response("Tin đã dịch")));
+    render(reader({...article, title: "Slow component manager", summary: ""}));
+    fireEvent.click(screen.getByRole("button", {name: "Dịch sang tiếng Việt"}));
+    await screen.findByRole("heading", {name: "Tin đã dịch"});
+  });
+
   it("reports an exhausted quota, keeps the original and offers full article translation", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({quotaFinished: true, responseStatus: 429})));
     render(reader({...article, title: "A different headline", summary: ""}));
