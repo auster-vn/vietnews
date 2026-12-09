@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 describe("World edition translation", () => {
-  it("translates only on request, reuses a translation and opens the translated publisher URL", async () => {
+  it("translates only on request, reuses a translation and opens the Vietnamese article reader", async () => {
     const fetcher = vi.fn(async (url: string) => response(new URL(url).searchParams.get("q") === article.title
       ? "Dự án đường sắt" : "Khởi công hôm nay."));
     vi.stubGlobal("fetch", fetcher);
@@ -31,9 +31,9 @@ describe("World edition translation", () => {
     await screen.findByRole("heading", {name: "Dự án đường sắt"});
     expect(screen.getByText("Khởi công hôm nay.")).toBeDefined();
     expect(screen.getByRole("article").lang).toBe("vi");
-    const link = new URL(screen.getByRole("link", {name: "Dịch toàn bài"}).getAttribute("href")!);
-    expect(link.searchParams.get("u")).toBe(article.source_url);
-    expect(link.searchParams.get("tl")).toBe("vi");
+    const link = new URL(screen.getByRole("link", {name: "Đọc bản dịch"}).getAttribute("href")!, "https://example.test");
+    expect(link.pathname).toBe("/doc/" + article.id);
+    expect(link.searchParams.get("language")).toBe("en");
     view.unmount();
     render(reader(article));
     await screen.findByRole("heading", {name: "Dự án đường sắt"});
@@ -123,6 +123,6 @@ describe("World edition translation", () => {
     fireEvent.click(screen.getByRole("button", {name: "Dịch sang tiếng Việt"}));
     await screen.findByText("Tạm hết lượt dịch thẻ tin.");
     expect(screen.getByRole("heading").textContent).toBe("A different headline");
-    expect(screen.getByRole("link", {name: "Dịch toàn bài"})).toBeDefined();
+    expect(screen.getByRole("link", {name: "Đọc bản dịch"})).toBeDefined();
   });
 });

@@ -146,10 +146,10 @@ async function translateOnline(text: string, signal: AbortSignal) {
   return parts.join(" ");
 }
 
-export async function translateCard(title: string, brief: string, signal: AbortSignal) {
+async function translateTexts(source: string[], signal: AbortSignal) {
   const texts = segments();
   const missing: string[] = [];
-  for (const text of new Set([title, brief])) {
+  for (const text of new Set(source)) {
     if (!text) continue;
     const saved = texts.get(text);
     if (saved) {
@@ -164,11 +164,18 @@ export async function translateCard(title: string, brief: string, signal: AbortS
       remember(text, await translateOnline(text, signal));
     }));
   }
+}
+
+export async function translateCard(title: string, brief: string, signal: AbortSignal) {
+  await translateTexts([title, brief], signal);
   const translated = cachedTranslation(title, brief);
   if (!translated) throw new Error("Incomplete translation");
   return translated;
 }
 
-export function translatedArticleUrl(sourceUrl: string) {
-  return "https://translate.google.com/translate?" + new URLSearchParams({sl: "en", tl: "vi", hl: "vi", u: sourceUrl});
+export async function translatePassage(text: string, signal: AbortSignal) {
+  await translateTexts([text], signal);
+  const result = segments().get(text);
+  if (!result) throw new Error("Incomplete passage translation");
+  return result;
 }
