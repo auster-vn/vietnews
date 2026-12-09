@@ -8,15 +8,14 @@ export interface Repo {
   rank: number; gain: number | null; days?: number;
 }
 export interface Board { period: Period; updated_at: string | null; observed_days: number | null; items: Repo[] }
-export function boardUrl(period: Period, name?: string) {
-  const q = new URLSearchParams({period});
-  if (name) q.set("story", name);
-  return "/github?" + q.toString();
-}
+export const boardUrl = (period: Period) => `/github?period=${period}`;
 export const rowId = (name: string) => "repo-" + name.toLowerCase().replace("/", ".");
-export const rankingRowUrl = (period: Period, name: string) => boardUrl(period) + "#" + encodeURIComponent(rowId(name));
-export function detailUrl(period: Period, name: string, fromCard = false) {
-  return "/github/" + name.split("/").map(encodeURIComponent).join("/") + "?period=" + period + (fromCard ? "&from=card" : "");
+
+export function repositoryUrl(fullName: string): string | undefined {
+  const match = /^([a-z0-9-]+)\/([\w.-]+)$/i.exec(fullName);
+  if (!match || match[2] === "." || match[2] === "..") return undefined;
+  return `https://github.com/${match[1]}/${match[2]}`;
 }
+
 export const number = (v: number | null | undefined) => v == null ? "—" : v.toLocaleString("vi-VN");
 export const date = (s: string) => new Intl.DateTimeFormat("vi-VN", {dateStyle:"short", timeZone:"Asia/Ho_Chi_Minh"}).format(new Date(s));
