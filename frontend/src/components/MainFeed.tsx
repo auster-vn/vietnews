@@ -5,7 +5,6 @@ import Link from "next/link";
 import Image, { getImageProps } from "next/image";
 import SwipeStory from "./SwipeStory";
 import useStoryTranslation from "./useStoryTranslation";
-import { translatedArticleUrl } from "@/lib/translation";
 import { canOptimizeImage } from "../../image-hosts.mjs";
 import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, Globe2, Languages, ListFilter, Newspaper, Search } from "lucide-react";
 import { categories, readerUrl, storyBrief, type Filters, type NewsSource, type Story } from "@/lib/reader";
@@ -154,9 +153,11 @@ export default function MainFeed({ filters, sources, story, failed, missingStory
             <div className="byline"><time dateTime={story.published_at}>{dateFormat.format(new Date(story.published_at))}</time>
               {categories[story.category] && story.category !== "other" && <><span aria-hidden="true">·</span><span>{categories[story.category]}</span></>}
             </div>
-            <a className="read-original" href={translation.active ? translatedArticleUrl(story.source_url) : story.source_url}
-              target="_blank" rel="noopener noreferrer" lang="vi" title={translation.active ? "Mở bài nguồn bằng Google Dịch" : undefined}>
-              {translation.active ? "Dịch toàn bài" : "Đọc chi tiết"} <ArrowUpRight size={16}/></a>
+            {translation.active ?
+              <Link className="read-original" href={`/doc/${story.id}${readerUrl(filters).slice(1)}`} prefetch={false} lang="vi">
+                Đọc bản dịch <ArrowRight size={16}/></Link> :
+              <a className="read-original" href={story.source_url} target="_blank" rel="noopener noreferrer" lang="vi">
+                Đọc chi tiết <ArrowUpRight size={16}/></a>}
           </footer>
         </SwipeStory> : <div className="empty" role="status">
         <h1>{failed ? "Chưa tải được bản tin" : missingStory ? "Bản tin này không còn trong kênh" : q || category ? "Không tìm thấy tin phù hợp" : "Chưa có tin mới"}</h1>
