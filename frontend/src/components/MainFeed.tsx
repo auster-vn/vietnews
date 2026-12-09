@@ -4,8 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image, { getImageProps } from "next/image";
 import SwipeStory from "./SwipeStory";
+import useStoryTranslation from "./useStoryTranslation";
+import { translatedArticleUrl } from "@/lib/translation";
 import { canOptimizeImage } from "../../image-hosts.mjs";
-import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, Globe2, ListFilter, Newspaper, Search } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, Globe2, Languages, ListFilter, Newspaper, Search } from "lucide-react";
 import { categories, readerUrl, storyBrief, type Filters, type NewsSource, type Story } from "@/lib/reader";
 
 const dateFormat = new Intl.DateTimeFormat("vi-VN", {
@@ -83,6 +85,9 @@ export default function MainFeed({ filters, sources, story, failed, missingStory
     return () => window.removeEventListener("keydown", navigate);
   }, [onNavigate, previousUrl, nextUrl]);
   const brief = story ? storyBrief(story) : "";
+  const translation = useStoryTranslation(story, brief);
+  const headline = translation.translated?.title ?? story?.title ?? "";
+  const lead = translation.translated?.brief ?? brief;
   return (
     <main className="reader">
       <header className="masthead">
@@ -115,27 +120,43 @@ export default function MainFeed({ filters, sources, story, failed, missingStory
                 <button type="submit">Áp dụng</button>
                 {(q || category) && <Link href={readerUrl({language, source})}>Xóa bộ lọc</Link>}
               </form>
+              {language === "en" && translation.pack !== "hidden" && <button type="button" className="language-pack"
+                disabled={typeof translation.pack === "number"} onClick={translation.install}>
+                {typeof translation.pack === "number" ? `Đang tải gói dịch · ${translation.pack}%` :
+                  translation.pack === "failed" ? "Thử tải lại gói dịch Anh–Việt" : "Tải gói dịch Anh–Việt trên thiết bị"}
+              </button>}
               <Link href="/cong-cu" prefetch={false}>Tạo ảnh bản tin</Link>
             </div>
           </details>
         </div>
       </header>
       {story ?
-        <SwipeStory id={story.id} lang={language} previousUrl={previousUrl} nextUrl={nextUrl} onNavigate={onNavigate}>
+        <SwipeStory id={story.id} lang={translation.translated ? "vi" : language} previousUrl={previousUrl} nextUrl={nextUrl} onNavigate={onNavigate}>
           <div className="visual">
             <StoryPhoto story={story} publisher={publisher}/>
           </div>
           <div className="story-copy">
-            <span className="source-stamp">{publisher}</span>
-            <h1 ref={heading} tabIndex={-1} className={story.title.length > 95 ? "long-title" : undefined}>{story.title.normalize("NFC")}</h1>
-            {brief && <p className="brief">{brief}</p>}
+            {story.language === "en" ? <div className="story-language" lang="vi">
+              <span className="source-stamp">{publisher}</span>
+              <button type="button" onClick={translation.toggle} aria-pressed={translation.active}
+                title="Chuyển ngôn ngữ của tiêu đề và tóm tắt">
+                <Languages size={15} aria-hidden="true"/>{translation.active ? "Xem bản gốc" : "Dịch sang tiếng Việt"}
+              </button>
+            </div> : <span className="source-stamp">{publisher}</span>}
+            {translation.active && <div className="translation-status" lang="vi" role="status">
+              {translation.translated ? "Bản dịch máy" : translation.error ?
+                <>{translation.error} <button type="button" onClick={translation.retry}>Thử lại</button></> : "Đang dịch sang tiếng Việt…"}
+            </div>}
+            <h1 ref={heading} tabIndex={-1} className={headline.length > 95 ? "long-title" : undefined}>{headline.normalize("NFC")}</h1>
+            {lead && <p className="brief">{lead}</p>}
           </div>
           <footer className="story-footer" lang="vi">
             <div className="byline"><time dateTime={story.published_at}>{dateFormat.format(new Date(story.published_at))}</time>
               {categories[story.category] && story.category !== "other" && <><span aria-hidden="true">·</span><span>{categories[story.category]}</span></>}
             </div>
-            <a className="read-original" href={story.source_url} target="_blank" rel="noopener noreferrer" lang="vi">
-              Đọc chi tiết <ArrowUpRight size={16}/></a>
+            <a className="read-original" href={translation.active ? translatedArticleUrl(story.source_url) : story.source_url}
+              target="_blank" rel="noopener noreferrer" lang="vi" title={translation.active ? "Mở bài nguồn bằng Google Dịch" : undefined}>
+              {translation.active ? "Dịch toàn bài" : "Đọc chi tiết"} <ArrowUpRight size={16}/></a>
           </footer>
         </SwipeStory> : <div className="empty" role="status">
         <h1>{failed ? "Chưa tải được bản tin" : missingStory ? "Bản tin này không còn trong kênh" : q || category ? "Không tìm thấy tin phù hợp" : "Chưa có tin mới"}</h1>

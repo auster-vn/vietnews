@@ -14,6 +14,8 @@
 ## 📖 Introduction
 VietNews is a chronological news reader. The Vietnamese edition includes VietnamPlus, VnExpress and Tuổi Trẻ. The English world edition includes BBC News and DW. Select a publisher and read one story at a time. Each screen shows a photo, headline, short briefing and an explicit link to read the full article at its publisher. Swipe the story, use the left/right keys, or open the options menu to turn the page. Each story has a shareable URL.
 
+In the world edition, **Dịch sang tiếng Việt** translates the current headline and briefing and remembers the reading language when moving to another story. **Xem bản gốc** restores the English copy. The reader uses an available on-device English–Vietnamese translator. Compatible browsers can download the language pack from the options menu. Other sessions request only the visible public text from MyMemory. The tab caches successful translations by source text. If the service is offline or reaches its anonymous quota, the English card stays readable. **Dịch toàn bài** opens the publisher's URL in Google Translate. [MyMemory usage limits](https://mymemory.translated.net/doc/usagelimits.php)
+
 ### Ingestion and reading
 
 | Layer | Storage and purpose |
