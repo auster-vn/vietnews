@@ -21,6 +21,7 @@ from backend.src.scraper.vietnamplus import VietnamPlusScraper
 from backend.src.etl.cleaner import clean_summary
 from backend.src.etl.classifier import calculate_hot_score
 from backend.src.etl.pipeline import ETLPipeline
+from backend.src.etl.github_trends import TrendStore
 from backend.src.etl.bronze import BronzeStore
 
 db_client = NeonDBClient()
@@ -66,6 +67,19 @@ async def health_check():
 @app.get("/api/pipeline/status")
 def pipeline_status():
     return BronzeStore(db_client).status()
+
+
+@app.get("/api/github/trending")
+def github_trending(period: Literal["day", "month", "year"] = "day"):
+    return TrendStore(db_client).board(period)
+
+
+@app.get("/api/github/repos/{owner}/{repo}")
+def github_repository(owner: str, repo: str):
+    item = TrendStore(db_client).repository(f"{owner}/{repo}")
+    if not item:
+        raise HTTPException(status_code=404, detail="Repository not found in the observed rankings")
+    return item
 
 
 @app.get("/api/sources")

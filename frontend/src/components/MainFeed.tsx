@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image, { getImageProps } from "next/image";
+import ReaderHeader from "./ReaderHeader";
 import SwipeStory from "./SwipeStory";
 import useStoryTranslation from "./useStoryTranslation";
 import { canOptimizeImage } from "../../image-hosts.mjs";
-import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, Globe2, Languages, ListFilter, Newspaper, Search } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown, Languages, ListFilter, Search } from "lucide-react";
 import { categories, readerUrl, storyBrief, type Filters, type NewsSource, type Story } from "@/lib/reader";
 
 const dateFormat = new Intl.DateTimeFormat("vi-VN", {
@@ -104,12 +105,7 @@ export default function MainFeed({ filters, sources, story, failed, missingStory
   const lead = translation.translated?.brief ?? brief;
   return (
     <main className="reader">
-      <header className="masthead">
-        <Link aria-label="VietNews, trang chủ" className="wordmark" href="/">Viet<span>News</span></Link>
-        <nav className="editions" aria-label="Kênh tin">
-          <Link href={readerUrl({language: "vi"})} aria-current={language === "vi" ? "page" : undefined}><Newspaper size={16}/> Báo Việt</Link>
-          <Link href={readerUrl({language: "en"})} aria-current={language === "en" ? "page" : undefined}><Globe2 size={16}/> Thế giới <small>EN</small></Link>
-        </nav>
+      <ReaderHeader edition={language}>
         <div className="tools">
           {(previousUrl || nextUrl) && <nav className="desk-turns" aria-label="Chuyển bài bằng chuột">
             <button type="button" title="Tin trước (←)" aria-label="Tin trước" disabled={!previousUrl}
@@ -149,7 +145,7 @@ export default function MainFeed({ filters, sources, story, failed, missingStory
             </div>
           </details>
         </div>
-      </header>
+      </ReaderHeader>
       {story ?
         <SwipeStory id={story.id} lang={translation.translated ? "vi" : language} previousUrl={previousUrl} nextUrl={nextUrl} onNavigate={onNavigate}>
           <div className="visual">

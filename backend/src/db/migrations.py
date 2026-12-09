@@ -62,6 +62,8 @@ def run_migrations():
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_articles_created_at ON articles(created_at DESC);")
         
         cursor.execute(Path(__file__).with_name("medallion.sql").read_text())
+        from backend.src.etl.github_trends import create_trend_table
+        create_trend_table(cursor)
         conn.commit()
         cursor.close()
         conn.close()
