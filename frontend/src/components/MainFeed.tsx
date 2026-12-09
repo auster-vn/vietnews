@@ -27,8 +27,7 @@ function StoryPhoto({ story, publisher }: { story: Story; publisher: string }) {
     const image = ref.current;
     if (image?.complete && !image.naturalWidth) setIndex(index + 1);
   }, [index, current?.url, current?.direct]);
-  if (!current) return <figure className="photo-unavailable"><Newspaper aria-hidden="true" strokeWidth={1.3}/>
-    <figcaption>Bìa minh họa · {publisher}</figcaption></figure>;
+  if (!current) return null;
   return <figure className="story-photo"><Image key={index} ref={ref} src={current.url} width={1200} height={750}
     sizes={photoSizes} loading="eager" fetchPriority="high"
     unoptimized={current.direct} referrerPolicy="no-referrer" onError={() => setIndex(index + 1)}
@@ -47,6 +46,7 @@ export default function MainFeed({ filters, sources, story, failed, missingStory
   const publishers = sources.filter(item => item.language === language);
   const publisher = publishers.find(item => item.id === story?.source)?.name ||
     (story ? new URL(story.source_url).hostname.replace(/^www\./, "") : "");
+  const menu = useRef<HTMLDetailsElement>(null);
   const lastStory = useRef(story?.id);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -75,13 +75,28 @@ export default function MainFeed({ filters, sources, story, failed, missingStory
   }, [nextPhoto]);
   useEffect(() => {
     const navigate = (event: KeyboardEvent) => {
+      if (menu.current?.open) {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          menu.current.open = false;
+          menu.current.querySelector("summary")?.focus();
+        }
+        return;
+      }
       if (event.defaultPrevented || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
           (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable=true]"))) return;
       const url = event.key === "ArrowLeft" ? previousUrl : event.key === "ArrowRight" ? nextUrl : null;
       if (url) { event.preventDefault(); onNavigate(url); }
     };
+    function closeOnOutside(event: PointerEvent) {
+      if (menu.current?.open && event.target instanceof Node && !menu.current.contains(event.target)) menu.current.open = false;
+    }
     window.addEventListener("keydown", navigate);
-    return () => window.removeEventListener("keydown", navigate);
+    document.addEventListener("pointerdown", closeOnOutside);
+    return () => {
+      window.removeEventListener("keydown", navigate);
+      document.removeEventListener("pointerdown", closeOnOutside);
+    };
   }, [onNavigate, previousUrl, nextUrl]);
   const brief = story ? storyBrief(story) : "";
   const translation = useStoryTranslation(story, brief);
@@ -96,13 +111,19 @@ export default function MainFeed({ filters, sources, story, failed, missingStory
           <Link href={readerUrl({language: "en"})} aria-current={language === "en" ? "page" : undefined}><Globe2 size={16}/> Thế giới <small>EN</small></Link>
         </nav>
         <div className="tools">
+          {(previousUrl || nextUrl) && <nav className="desk-turns" aria-label="Chuyển bài bằng chuột">
+            <button type="button" title="Tin trước (←)" aria-label="Tin trước" disabled={!previousUrl}
+              onClick={() => previousUrl && onNavigate(previousUrl)}><ArrowLeft size={17}/></button>
+            <button type="button" title="Tin tiếp (→)" aria-label="Tin tiếp" disabled={!nextUrl}
+              onClick={() => nextUrl && onNavigate(nextUrl)}><ArrowRight size={17}/></button>
+          </nav>}
           <label className="publisher"><span className="sr-only">Chọn nguồn báo</span>
             <select value={source} onChange={event => window.location.assign(readerUrl({language, source: event.target.value}))}>
               <option value="">Tất cả nguồn</option>
               {publishers.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select><ChevronDown size={14} aria-hidden="true"/>
           </label>
-          <details key={readerUrl(filters, story?.id)} className="filter-panel">
+          <details ref={menu} key={readerUrl(filters, story?.id)} className="filter-panel">
             <summary aria-label="Tùy chọn bản tin"><ListFilter size={18}/></summary>
             <div className="filter-popover">
               {(previousUrl || nextUrl) && <nav className="story-menu-links" aria-label="Chuyển bản tin">
@@ -161,7 +182,9 @@ export default function MainFeed({ filters, sources, story, failed, missingStory
           </footer>
         </SwipeStory> : <div className="empty" role="status">
         <h1>{failed ? "Chưa tải được bản tin" : missingStory ? "Bản tin này không còn trong kênh" : q || category ? "Không tìm thấy tin phù hợp" : "Chưa có tin mới"}</h1>
-        <a href={readerUrl({language, source: failed ? source : ""})}>{failed ? "Thử tải lại" : "Xem tất cả tin trong kênh"}</a>
+        {failed ? <button type="button" onClick={() => window.location.reload()}>Thử tải lại</button> :
+          q || category ? <Link href={readerUrl({language, source})}>Xóa bộ lọc</Link> :
+          <Link href={readerUrl({language})}>Xem tất cả tin trong kênh</Link>}
       </div>}
     </main>
   );

@@ -73,20 +73,20 @@ describe('Frontend Components Tests', () => {
 
   it('should render CrawlForm with input and button', () => {
     render(<CrawlForm />);
-    expect(screen.getByPlaceholderText(/Nhập URL bài viết từ VietnamPlus/i)).toBeDefined();
-    expect(screen.getByRole('button', { name: /Xem ngay/i })).toBeDefined();
+    expect(screen.getByLabelText("Liên kết bài viết VietnamPlus")).toBeDefined();
+    expect(screen.getByRole('button', { name: /Tạo ảnh PNG/i })).toBeDefined();
   });
 
   it('should show error when submitting invalid URL', async () => {
     render(<CrawlForm />);
-    const input = screen.getByPlaceholderText(/Nhập URL bài viết từ VietnamPlus/i);
-    const button = screen.getByRole('button', { name: /Xem ngay/i });
+    const input = screen.getByLabelText("Liên kết bài viết VietnamPlus");
+    const button = screen.getByRole('button', { name: /Tạo ảnh PNG/i });
 
     fireEvent.change(input, { target: { value: 'https://invalid-domain.com/article' } });
     fireEvent.click(button);
 
     await waitFor(() => {
-      expect(screen.getByText(/Chỉ hỗ trợ link bài viết từ VietnamPlus/i)).toBeDefined();
+      expect(screen.getByText(/Hãy dán liên kết đến một bài viết/i)).toBeDefined();
     });
   });
 
@@ -110,19 +110,19 @@ describe('Frontend Components Tests', () => {
     global.fetch = mockFetch;
 
     render(<CrawlForm />);
-    const input = screen.getByPlaceholderText(/Nhập URL bài viết từ VietnamPlus/i);
-    const button = screen.getByRole('button', { name: /Xem ngay/i });
+    const input = screen.getByLabelText("Liên kết bài viết VietnamPlus");
+    const button = screen.getByRole('button', { name: /Tạo ảnh PNG/i });
 
     fireEvent.change(input, { target: { value: 'https://www.vietnamplus.vn/xa-hoi/crawled-art.vnp' } });
     fireEvent.click(button);
 
     // Should show loading status first
-    expect(screen.getByText(/Đang lấy tin và thiết kế ảnh.../i)).toBeDefined();
+    expect(screen.getByText(/Đang tạo ảnh bản tin/i)).toBeDefined();
 
     // Wait for success and check that preview is rendered
     await waitFor(() => {
       expect(screen.getByText('Bài viết crawl thành công')).toBeDefined();
-      const img = screen.getByAltText('Bản tin đồ họa preview');
+      const img = screen.getByAltText('Ảnh bản tin: Bài viết crawl thành công');
       expect(img.getAttribute('src')).toContain(mockArticle.rendered_image_url);
     });
 
@@ -136,6 +136,19 @@ describe('Frontend Components Tests', () => {
         body: JSON.stringify({ url: 'https://www.vietnamplus.vn/xa-hoi/crawled-art.vnp' })
       })
     );
+  });
+
+  it('keeps the link available for a retry when the API returns a story without a PNG', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({...mockArticles[0], rendered_image_url: null, is_rendered: false})));
+    try {
+      render(<CrawlForm/>);
+      const input = screen.getByLabelText('Liên kết bài viết VietnamPlus') as HTMLInputElement;
+      fireEvent.change(input, {target: {value: mockArticles[0].source_url}});
+      fireEvent.click(screen.getByRole('button', {name: 'Tạo ảnh PNG'}));
+      expect(await screen.findByText(/Ảnh PNG chưa sẵn sàng/)).toBeDefined();
+      expect(input.value).toBe(mockArticles[0].source_url);
+      expect(screen.queryByRole('button', {name: 'Sao chép liên kết ảnh'})).toBeNull();
+    } finally { vi.unstubAllGlobals(); }
   });
 
   const sources = [
@@ -165,6 +178,31 @@ describe('Frontend Components Tests', () => {
     expect(screen.getByRole('article').nextElementSibling).toBeNull();
     expect(screen.queryByText('Vuốt ngang')).toBeNull();
     expect(screen.queryByText(/^Tin \d+ \/ \d+$/)).toBeNull();
+  });
+
+  it('reserves arrow keys for an open menu and returns focus on Escape', () => {
+    render(<MainFeed onNavigate={navigate} filters={filters} sources={sources} {...selectStory(prepared, filters)} failed={false}/>);
+    navigate.mockClear();
+    const summary = screen.getByLabelText('Tùy chọn bản tin');
+    const menu = summary.closest('details')!;
+    menu.open = true;
+    fireEvent.keyDown(window, {key: 'ArrowRight'});
+    expect(navigate).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, {key: 'Escape'});
+    expect(menu.open).toBe(false);
+    expect(document.activeElement).toBe(summary);
+    menu.open = true;
+    fireEvent.pointerDown(document.body);
+    expect(menu.open).toBe(false);
+    fireEvent.click(screen.getByRole('button', {name: 'Tin tiếp'}));
+    expect(navigate).toHaveBeenCalledWith('/?language=en&story=2');
+  });
+
+  it('clears a fruitless search within the selected publisher', () => {
+    const criteria = {...filters, q: 'unmatched', source: 'bbc'};
+    render(<MainFeed onNavigate={navigate} filters={criteria} sources={sources} {...selectStory(prepared, criteria)} failed={false}/>);
+    const fallback = screen.getByRole('status').querySelector('a');
+    expect(fallback?.getAttribute('href')).toBe('/?language=en&source=bbc');
   });
 
   it('keeps complete sentences in the briefing and avoids repeating the headline', () => {

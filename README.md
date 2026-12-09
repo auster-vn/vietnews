@@ -13,7 +13,7 @@ VietNews là ứng dụng đọc nhanh tin Việt Nam và quốc tế. Mỗi mà
 | Báo Việt | VietnamPlus, VnExpress, Tuổi Trẻ | `vietnamplus`, `vnexpress`, `tuoitre` |
 | Thế giới (tiếng Anh) | BBC News, DW | `bbc`, `dw` |
 
-- **Chuyển bài.** Vuốt trái để đọc tin tiếp, vuốt phải để quay lại. Trên máy tính, dùng phím ←/→ hoặc mở menu tùy chọn. Địa chỉ trang cập nhật theo từng bài để có thể chia sẻ đúng tin.
+- **Chuyển bài.** Vuốt trái để đọc tin tiếp, vuốt phải để quay lại. Trên màn hình rộng có chuột, bấm mũi tên cạnh ô chọn nguồn. Bạn cũng có thể dùng phím ←/→ hoặc chuyển bài trong menu tùy chọn trên điện thoại. Địa chỉ trang cập nhật theo từng bài để có thể chia sẻ đúng tin.
 - **Tìm và lọc.** Chọn kênh và nguồn báo trước. Bộ lọc chuyên mục và tìm kiếm áp dụng trên nhóm tối đa 100 bài đã tải. Chuyển giữa các bài trong nhóm diễn ra ngay trên thiết bị.
 - **Dịch tin quốc tế.** Chọn **Dịch sang tiếng Việt** để dịch tiêu đề và tóm tắt. VietNews ghi nhớ ngôn ngữ khi chuyển bài. Chọn **Đọc bản dịch** để đọc phần nội dung đã thu thập ngay trong ứng dụng. Các đoạn được dịch khi cuộn đến. Người đọc có thể chuyển về tiếng Anh hoặc mở bài gốc.
 - **Tạo ảnh bản tin.** Dán liên kết một bài VietnamPlus để tạo ảnh PNG có tiêu đề và phần tóm tắt. [Mở công cụ tạo ảnh](https://vietnews-seven.vercel.app/cong-cu)

@@ -1,0 +1,27 @@
+.image-tool { width: min(100% - 2rem, 76rem); margin-inline: auto; }
+.tool-header { display: flex; align-items: center; justify-content: space-between; padding-block: 12px; border-bottom: 1px solid var(--rule); }
+.tool-back, .tool-original, .tool-actions a, .tool-actions button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.tool-back, .tool-original, .tool-dismiss { color: var(--muted); font-size: .875rem; }
+.tool-back:hover, .tool-original:hover, .tool-dismiss:hover { text-decoration: underline; }
+.tool-content { max-width: 48rem; margin: clamp(2rem, 8vh, 5.5rem) auto 3rem; }
+.tool-content h1 { font: 600 clamp(2.125rem, 5vw, 3.6rem)/1.16 "Lora Variable", Georgia, serif; letter-spacing: -.045em; }
+.tool-intro { color: var(--muted); margin-top: .75rem; max-width: 50ch; line-height: 1.55; }
+.tool-form { margin-block: clamp(1.5rem, 5vh, 3rem); }
+.tool-form label { display: block; margin-bottom: .5rem; font-size: .875rem; font-weight: 650; }
+.tool-fields { display: flex; gap: .5rem; }
+.tool-fields input, .tool-primary { min-height: 48px; padding: .7rem 1rem; border-radius: 5px; }
+.tool-fields input { flex: 1; min-width: 0; background: white; border: 1px solid var(--rule); color: var(--ink); }
+.tool-fields input[aria-invalid=true] { border-color: var(--accent); }
+.tool-primary { color: white; background: var(--accent); font-weight: 650; }
+.tool-primary:hover:enabled { background: #81231f; }
+.tool-primary:disabled { opacity: .7; }
+.tool-error { color: var(--accent); margin-top: .65rem; }
+.tool-result { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1.5rem; align-items: center; border-top: 1px solid var(--rule); padding-top: 1.5rem; }
+.tool-result img { display: block; width: 100%; max-height: 55svh; object-fit: contain; }
+.tool-result h2 { font-size: clamp(1.25rem, 2vw, 1.6rem); font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; }
+.tool-summary { margin-block: .5rem; line-height: 1.5; overflow-wrap: anywhere; }
+.tool-actions { display: flex; flex-wrap: wrap; gap: 0 1rem; margin-top: .6rem; }
+.tool-actions a, .tool-actions button { color: var(--accent); font-size: .875rem; font-weight: 600; }
+.tool-feedback, .tool-result [role=status] { color: var(--muted); font-size: .875rem; }
+.tool-dismiss { margin-left: 1rem; min-height: 44px; }
+@media (max-width: 32rem) { .tool-fields { flex-direction: column; } }
