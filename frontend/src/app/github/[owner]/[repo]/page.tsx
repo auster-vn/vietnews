@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import OwnerImage from "@/components/OwnerImage";
 import { readApiResponse } from "@/lib/api";
-import { boardUrl, date, number, periods, periodOf, type Repo } from "@/lib/github";
+import { boardUrl, date, number, periods, periodOf, rankingRowUrl, detailUrl, type Repo } from "@/lib/github";
 import "../../trending.css";
 
 interface Detail extends Repo {
@@ -20,11 +20,13 @@ async function projectMetadata(name: string): Promise<Metadata | null> {
 }
 
 export default async function RepositoryPage({params,searchParams}: {
-  params: Promise<{owner: string; repo: string}>; searchParams: Promise<{period?: string}>;
+  params: Promise<{owner: string; repo: string}>; searchParams: Promise<{period?: string; from?: string}>;
 }) {
   const {owner,repo} = await params;
   if (!/^[a-z\d-]+$/i.test(owner) || !/^[\w.-]+$/.test(repo) || repo === "." || repo === "..") notFound();
-  const period = periodOf((await searchParams).period);
+  const query = await searchParams;
+  const fromCard = query.from === "card";
+  const period = periodOf(query.period);
   const name = owner + "/" + repo;
   const response = await readApiResponse("/api/github/repos/" + name, 120);
   if (response?.status === 404) notFound();
@@ -33,7 +35,8 @@ export default async function RepositoryPage({params,searchParams}: {
   const url = "https://github.com/" + name;
   return <main className="repo-detail">
     <nav className="article-nav">
-      <Link href={boardUrl(period, name)}><ArrowLeft size={16}/> Bảng {periods[period].toLowerCase()}</Link>
+      {fromCard ? <Link href={boardUrl(period, name)}><ArrowLeft size={16}/> Về thẻ repo</Link> :
+        <a href={rankingRowUrl(period, name)}><ArrowLeft size={16}/> Bảng {periods[period].toLowerCase()}</a>}
       <a href={url} target="_blank" rel="noopener noreferrer">Mở GitHub <ArrowUpRight size={16}/></a>
     </nav>
     {data ? <article>
@@ -58,6 +61,6 @@ export default async function RepositoryPage({params,searchParams}: {
       </dl>}
       <footer><span>Số liệu Trending ghi nhận ngày {date(data.observed_at)}</span>
         <a href={url + "#readme"} target="_blank" rel="noopener noreferrer">Đọc README <ArrowUpRight size={15}/></a></footer>
-    </article> : <section className="empty"><h1>Chưa tải được chi tiết repo</h1><a href={`/github/${name}?period=${period}`}>Thử lại</a></section>}
+    </article> : <section className="empty"><h1>Chưa tải được chi tiết repo</h1><a href={detailUrl(period, name, fromCard)}>Thử lại</a></section>}
   </main>;
 }
