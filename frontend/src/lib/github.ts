@@ -1,13 +1,13 @@
-export const periods = {day: "Ngày", month: "Tháng", year: "Năm"} as const;
+export const periods = {day: "Ngày", month: "Tháng", year: "Năm", all: "Tổng sao"} as const;
 export type Period = keyof typeof periods;
 export function periodOf(value: unknown): Period {
-  return value === "month" || value === "year" ? value : "day";
+  return value === "month" || value === "year" || value === "all" ? value : "day";
 }
 export interface Repo {
   full_name: string; language: string; description: string; stars: number | null; forks: number | null;
-  rank: number; gain: number | null; days?: number;
+  rank: number; gain: number | null;
 }
-export interface Board { period: Period; updated_at: string | null; observed_days: number | null; items: Repo[] }
+export interface Board { period: Period; updated_at: string | null; metric: "stars_gained" | "total_stars"; items: Repo[] }
 export const boardUrl = (period: Period) => `/github?period=${period}`;
 export const rowId = (name: string) => "repo-" + name.toLowerCase().replace("/", ".");
 

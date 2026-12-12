@@ -273,7 +273,20 @@ def test_existing_cron_collects_every_recent_item_and_resumes_missing_details(cl
             return httpx.Response(200, content=tostring(root))
         if request.url.host == "github.com":
             github_requests.append(url)
-            return httpx.Response(200, text='<article class="Box-row"><h2><a href="/test/repo">repo</a></h2></article>')
+            suffix = "today" if request.url.params["since"] == "daily" else "this month"
+            return httpx.Response(200, text=f'<article class="Box-row"><h2><a href="/test/repo">repo</a></h2><span>42 stars {suffix}</span></article>')
+        if request.url.host == "trendrepo.dev":
+            github_requests.append(url)
+            start = 51 if request.url.params.get("page") else 1
+            table = "".join(f'<tr class="row"><td class="rank">{i}</td>'
+                            f'<td><a class="gh-link" href="https://github.com/test/repo{i}">Repo</a></td>'
+                            f'<td class="stars">20000</td><td data-label="1 year">+{1001-i}</td></tr>'
+                            for i in range(start, start + 50))
+            return httpx.Response(200, text=f'<table class="rank">{table}</table>')
+        if request.url.host == "api.github.com":
+            github_requests.append(url)
+            return httpx.Response(200, json={"incomplete_results": False, "items": [
+                {"full_name": f"test/repo{i}", "stargazers_count": 15000+i} for i in range(100)]})
         requests.append(url)
         if url.endswith("story-23") and requests.count(url) == 1:
             return httpx.Response(503)
@@ -304,8 +317,10 @@ def test_existing_cron_collects_every_recent_item_and_resumes_missing_details(cl
     retry["reader_due_at"] = published
     db._write(rows)
     assert client.post("/internal/crawl", headers={"X-Cron-Token": "fixture-token"}).json() == {"status": "ok"}
-    assert github_requests == ["https://github.com/trending?since=daily", "https://github.com/trending?since=monthly"]
-    assert client.get("/api/github/trending?period=year").json()["items"][0]["days"] == 1
+    from backend.src.etl.github_trends import BOARD_URLS
+    assert github_requests == [url for urls in BOARD_URLS.values() for url in urls]
+    assert client.get("/api/github/trending?period=year").json()["items"][0]["gain"] == 1000
+    assert client.get("/api/github/trending?period=all").json()["items"][0]["stars"] == 15099
     assert len(requests) == 29 and requests[-1] == retry["source_url"]
     assert all(row["reader_due_at"] is None for row in db._read())
 

@@ -1,4 +1,4 @@
-"""Snapshot the global GitHub Trending lists and count distinct UTC days on the daily list."""
+"""Collect repository star rankings and retain the last successful snapshot of each board."""
 from datetime import datetime, timedelta, timezone
 import json
 import logging
@@ -13,7 +13,14 @@ from backend.src.etl.bronze import BronzeStore
 logger = logging.getLogger(__name__)
 _refresh_lock = Lock()
 REPO_PATH = re.compile(r"/([A-Za-z0-9-]+)/([A-Za-z0-9_.-]+)")
-PERIODS = {"day": "daily", "month": "monthly"}
+YEAR_URL = "https://trendrepo.dev/?sort=gained&w=1y"
+SEARCH_URL = "https://api.github.com/search/repositories?q=stars%3A%3E10000+fork%3Atrue&sort=stars&order=desc&per_page=100"
+BOARD_URLS = {
+    "day": ("https://github.com/trending?since=daily",),
+    "month": ("https://github.com/trending?since=monthly",),
+    "year": (YEAR_URL, YEAR_URL + "&page=2"),
+    "all": (SEARCH_URL,),
+}
 
 
 def parse_board(body, period):
@@ -42,6 +49,63 @@ def parse_board(body, period):
                      "gain": int(gain[1].replace(",", "")) if gain else None, "rank": rank})
     if not rows:
         raise ValueError("GitHub Trending returned no repository cards")
+    return rows
+
+
+def ranked(period, rows):
+    metric = "stars" if period == "all" else "gain"
+    measured = [r for r in rows if type(r.get(metric)) is int and r[metric] >= 0]
+    measured.sort(key=lambda r: (-r[metric], r["full_name"].lower()))
+    return [dict(r, rank=i) for i, r in enumerate(measured, 1)]
+
+
+def parse_year_page(body):
+    page = HTMLParser(body)
+
+    def text(node, selector):
+        element = node.css_first(selector)
+        return element.text(separator=" ", strip=True) if element else ""
+
+    def number(value):
+        match = re.fullmatch(r"\+?([0-9][0-9,]*)(?:\s+all)?", value)
+        if not match:
+            raise ValueError("Invalid star count in the yearly board")
+        return int(match[1].replace(",", ""))
+
+    result = []
+    for card in page.css(".podium article, table.rank tr.row"):
+        link = card.css_first("a.gh-link")
+        href = link.attributes.get("href", "") if link else ""
+        path = href.removeprefix("https://github.com")
+        if path == href or not REPO_PATH.fullmatch(path):
+            raise ValueError("Invalid repository in the yearly board")
+        if card.tag == "article":
+            stats = {text(item, "dt"): text(item, "dd") for item in card.css("dl div")}
+            gain, stars = stats.get("1y", ""), stats.get("Stars", "")
+        else:
+            gain, stars = text(card, 'td[data-label="1 year"]'), text(card, "td.stars")
+        result.append(dict(full_name=path[1:], rank=int(text(card, ".card-rank, td.rank")),
+                           gain=number(gain), stars=number(stars), forks=None,
+                           language=text(card, ".meta").partition(" · ")[0], description=text(card, ".desc")))
+    return result
+
+
+def parse_total(body):
+    payload = json.loads(body)
+    if not isinstance(payload, dict) or payload.get("incomplete_results") is not False:
+        raise ValueError("GitHub Search returned incomplete results")
+    items = payload.get("items")
+    if not isinstance(items, list) or len(items) != 100:
+        raise ValueError("Expected 100 public repositories in the total-stars board")
+    rows = []
+    for item in items:
+        if not isinstance(item, dict) or not REPO_PATH.fullmatch("/" + str(item.get("full_name", ""))):
+            raise ValueError("Invalid repository in GitHub Search")
+        if type(item.get("stargazers_count")) is not int or item["stargazers_count"] <= 10000:
+            raise ValueError("Invalid star count in GitHub Search")
+        rows.append(dict(full_name=item["full_name"], stars=item["stargazers_count"], gain=None,
+                         forks=item.get("forks_count"), language=item.get("language") or "",
+                         description=item.get("description") or ""))
     return rows
 
 
@@ -82,26 +146,15 @@ class TrendStore:
         with self.archive.transaction() as cur:
             return self.archive.execute(cur, f"SELECT MAX(captured) FROM {self.table} WHERE period=%s", (period,)).fetchone()[0]
 
-    def board(self, period, today=None):
+    def board(self, period):
         with self.archive.transaction() as cur:
-            if period == "year":
-                day = today or datetime.now(timezone.utc).date()
-                bounds = ((day - timedelta(days=364)).isoformat(), day.isoformat())
-                scope = f"FROM {self.table} WHERE period='day' AND day BETWEEN %s AND %s"
-                coverage, stamp = self.archive.execute(cur, f"SELECT COUNT(DISTINCT day),MAX(captured) {scope}", bounds).fetchone()
-                rows = self.archive.execute(cur, f"""WITH seen AS (
-                    SELECT data, slug, COUNT(*) OVER(PARTITION BY slug) AS days,
-                    MIN(best) OVER(PARTITION BY slug) AS best,
-                    ROW_NUMBER() OVER(PARTITION BY slug ORDER BY captured DESC) AS newest {scope})
-                    SELECT data,days FROM seen WHERE newest=1 ORDER BY days DESC,best,slug LIMIT 100""", bounds).fetchall()
-                items = [dict(json.loads(data), rank=i, days=days) for i, (data, days) in enumerate(rows, 1)]
-            else:
-                rows = self.archive.execute(cur, f"""SELECT data,captured FROM {self.table} WHERE period=%s
-                    AND captured=(SELECT MAX(captured) FROM {self.table} WHERE period=%s) ORDER BY position""",
-                    (period, period)).fetchall()
-                coverage, stamp = None, rows[0][1] if rows else None
-                items = [json.loads(data) for data, _ in rows]
-        return {"period": period, "observed_days": coverage, "updated_at": iso(stamp), "items": items}
+            rows = self.archive.execute(cur, f"""SELECT data,captured FROM {self.table} WHERE period=%s
+                AND captured=(SELECT MAX(captured) FROM {self.table} WHERE period=%s)""",
+                (period, period)).fetchall()
+        # Older day/month snapshots stored GitHub's display order rather than the star rank.
+        items = ranked(period, (json.loads(data) for data, _ in rows))
+        return {"period": period, "observed_days": None, "metric": "total_stars" if period == "all" else "stars_gained",
+                "updated_at": iso(rows[0][1]) if rows else None, "items": items}
 
     def repository(self, name):
         with self.archive.transaction() as cur:
@@ -127,17 +180,32 @@ def refresh_trends(db):
         store = TrendStore(db)
         with httpx.Client(timeout=15, follow_redirects=True, headers={"User-Agent": "VietNews/1.0 (+https://github.com/auster-vn/vietnews)",
                                                                       "Accept-Language": "en"}) as client:
-            for period, since in PERIODS.items():
+            for period, urls in BOARD_URLS.items():
                 observed = datetime.now(timezone.utc)
                 latest = store.last_capture(period)
                 if latest and observed.timestamp() - latest < 3 * 3600 and iso(latest)[:10] == observed.date().isoformat():
                     continue
-                url = f"https://github.com/trending?since={since}"
                 try:
-                    response = client.get(url)
-                    response.raise_for_status()
-                    store.archive.capture("github", "trending-" + period, url, response.content)
-                    store.save(period, parse_board(response.content, period), observed)
+                    rows = []
+                    for url in urls:
+                        response = client.get(url)
+                        response.raise_for_status()
+                        source = "trendrepo" if period == "year" else "github"
+                        store.archive.capture(source, "trending-" + period, url, response.content)
+                        if period == "year":
+                            rows.extend(parse_year_page(response.content))
+                        elif period == "all":
+                            rows.extend(parse_total(response.content))
+                        else:
+                            rows.extend(parse_board(response.content, period))
+                    if period == "year" and [row["rank"] for row in rows] != list(range(1, 101)):
+                        raise ValueError("Incomplete annual ranking")
+                    if len({row["full_name"].lower() for row in rows}) != len(rows):
+                        raise ValueError("Duplicate repository across ranking rows")
+                    rows = ranked(period, rows)
+                    if not rows:
+                        raise ValueError("No measured star counts for this period")
+                    store.save(period, rows, observed)
                 except (ValueError, httpx.HTTPError):
                     logger.exception("Could not refresh the GitHub %s board", period)
     finally:

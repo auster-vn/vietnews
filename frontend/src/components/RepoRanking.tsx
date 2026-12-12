@@ -3,31 +3,38 @@ import OwnerImage from "./OwnerImage";
 import RepoPeriods from "./RepoPeriods";
 import { boardUrl, date, number, periods, repositoryUrl, rowId, type Board, type Period } from "@/lib/github";
 
-const metricLabel = {day: "Sao hôm nay", month: "Sao trong tháng", year: "Ngày Trending"};
+const metrics = {
+  day: {label: "Sao trong ngày", source: "GitHub Trending", url: "https://github.com/trending?since=daily"},
+  month: {label: "Sao trong tháng", source: "GitHub Trending", url: "https://github.com/trending?since=monthly"},
+  year: {label: "Sao trong 365 ngày", source: "TrendRepo", url: "https://trendrepo.dev/?sort=gained&w=1y"},
+  all: {label: "Tổng sao", source: "GitHub Search", url: "https://github.com/search?q=stars%3A%3E10000+fork%3Atrue&type=repositories&s=stars&o=desc"},
+};
 
 export default function RepoRanking({board, period}: {board: Board | null; period: Period}) {
-  const rows = board?.items ?? [];
+  const total = period === "all";
+  const rows = board?.metric === (total ? "total_stars" : "stars_gained") ? board.items : [];
+  const metric = metrics[period];
   return <main className="reader repo-reader ranking-page">
-    <ReaderHeader edition="github"><div className="tools"><RepoPeriods period={period}/></div></ReaderHeader>
+    <ReaderHeader edition="github"/>
     <section className="ranking-sheet" aria-labelledby="ranking-title">
       <header className="ranking-heading">
-        <h1 id="ranking-title">GitHub Trending</h1>
+        <div><h1 id="ranking-title">Bảng xếp hạng GitHub</h1>
         {board && <p className="ranking-meta">
           <span>{number(rows.length)} repo</span>
-          {period === "year" && <span>Đã ghi nhận {number(board.observed_days)}/365 ngày</span>}
+          <a href={metric.url}>{metric.source}</a>
           {board.updated_at && <time dateTime={board.updated_at}>Cập nhật {date(board.updated_at)}</time>}
-        </p>}
+        </p>}</div>
+        <RepoPeriods period={period}/>
       </header>
       {rows.length ? <table className="ranking-table">
         <caption className="sr-only">{`Bảng xếp hạng GitHub theo ${periods[period].toLowerCase()}`}</caption>
         <thead><tr>
           <th scope="col" className="rank-col">Hạng</th><th scope="col">Repo</th>
-          <th scope="col" className="lang-col">Ngôn ngữ</th><th scope="col" className="total-col">Tổng sao</th>
-          <th scope="col" className="metric-col">{metricLabel[period]}</th>
+          <th scope="col" className="lang-col">Ngôn ngữ</th>{!total && <th scope="col" className="total-col">Tổng sao</th>}
+          <th scope="col" className="metric-col" aria-sort="descending">{metric.label}</th>
         </tr></thead>
         <tbody>{rows.map(repo => {
           const [owner, name] = repo.full_name.split("/");
-          const metric = period === "year" ? repo.days : repo.gain;
           return <tr key={repo.full_name} id={rowId(repo.full_name)} tabIndex={-1}>
             <td className="rank-col">{repo.rank}</td>
             <th scope="row">
@@ -41,8 +48,8 @@ export default function RepoRanking({board, period}: {board: Board | null; perio
                 </div>
               </div>
             </th>
-            <td className="lang-col">{repo.language || "—"}</td><td className="total-col">{number(repo.stars)}</td>
-            <td className="metric-col">{period !== "year" && metric != null ? "+" : ""}{number(metric)}</td>
+            <td className="lang-col">{repo.language || "—"}</td>{!total && <td className="total-col">{number(repo.stars)}</td>}
+            <td className="metric-col">{total ? number(repo.stars) : `+${number(repo.gain)}`}</td>
           </tr>;
         })}</tbody>
       </table> : <div className="ranking-empty" role="status">

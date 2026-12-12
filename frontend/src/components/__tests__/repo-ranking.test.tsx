@@ -3,8 +3,8 @@ import { describe, it, expect } from "vitest";
 import RepoRanking from "../RepoRanking";
 import { repositoryUrl, type Board, type Repo } from "@/lib/github";
 
-const repo: Repo = {full_name:"Octo/Planet", description:"Planet viewer", language:"Go", rank:1, stars:120, forks:1, gain:0, days:4};
-const board: Board = {period:"day", observed_days: null, updated_at:null, items:[repo, {...repo,full_name:"Octo/Moon",rank:2,gain:30,days:2}]};
+const repo: Repo = {full_name:"Octo/Planet", description:"Planet viewer", language:"Go", rank:1, stars:120, forks:1, gain:0};
+const board: Board = {period:"day", metric: "stars_gained", updated_at:null, items:[repo, {...repo,full_name:"Octo/Moon",rank:2,gain:30}]};
 
 describe("GitHub ranking index", () => {
   it("links each ranked row directly to its matching GitHub repository", () => {
@@ -25,11 +25,17 @@ describe("GitHub ranking index", () => {
       expect(repositoryUrl(invalid)).toBeUndefined();
     }
   });
-  it("uses distinct days and shows coverage for the yearly ranking", () => {
-    render(<RepoRanking board={{...board, period:"year", observed_days:7}} period="year"/>);
-    expect(screen.getByText("Đã ghi nhận 7/365 ngày")).toBeDefined();
-    expect(screen.getByRole("columnheader",{name:"Ngày Trending"})).toBeDefined();
-    expect(within(screen.getAllByRole("row")[1]).getByText("4")).toBeDefined();
+  it("shows annual star gains and offers the all-time board", () => {
+    render(<RepoRanking board={{...board, period:"year"}} period="year"/>);
+    expect(screen.getByRole("columnheader",{name:"Sao trong 365 ngày"}).getAttribute("aria-sort")).toBe("descending");
+    expect(within(screen.getAllByRole("row")[2]).getByText("+30")).toBeDefined();
+    expect(screen.getByRole("link",{name:"Tổng sao"}).getAttribute("href")).toBe("/github?period=all");
+  });
+  it("shows total stars once, without a gain prefix", () => {
+    render(<RepoRanking board={{...board, period:"all", metric:"total_stars"}} period="all"/>);
+    expect(screen.getAllByRole("columnheader",{name:"Tổng sao"})).toHaveLength(1);
+    expect(within(screen.getAllByRole("row")[1]).getByText("120")).toBeDefined();
+    expect(screen.queryByText("+0")).toBeNull();
   });
   it("keeps a retry action for the chosen period when the board is unavailable", () => {
     render(<RepoRanking board={null} period="month"/>);

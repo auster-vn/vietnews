@@ -3,7 +3,7 @@ import { GitFork, Globe2, Newspaper } from "lucide-react";
 import { readerUrl } from "@/lib/reader";
 import type { ReactNode } from "react";
 
-export default function ReaderHeader({edition, children}: { edition: "vi" | "en" | "github"; children: ReactNode }) {
+export default function ReaderHeader({edition, children}: { edition: "vi" | "en" | "github"; children?: ReactNode }) {
   return <header className="masthead">
     <Link aria-label="VietNews, trang chủ" className="wordmark" href="/">Viet<span>News</span></Link>
     <nav className="editions" aria-label="Kênh tin">
