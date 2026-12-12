@@ -22,14 +22,15 @@ Bản dịch ưu tiên gói Anh–Việt trên thiết bị. Trình duyệt hỗ
 
 ### GitHub Trending
 
-Mở **GitHub** để xem bảng xếp hạng ngày, tháng hoặc năm. Bấm vào bất kỳ vị trí nào trên dòng của một repo để mở dự án đó trực tiếp trên GitHub. Dùng nút quay lại của trình duyệt để trở về bảng.
+Mở **GitHub** để xem bốn bảng xếp hạng sao. Bấm vào bất kỳ vị trí nào trên dòng của một repo để mở dự án đó trực tiếp trên GitHub. Dùng nút quay lại của trình duyệt để trở về bảng.
 
 | Kỳ | Cách xếp hạng |
 | --- | --- |
-| Ngày và tháng | Giữ thứ tự trên bảng Trending toàn cầu của GitHub tại lần thu thập thành công gần nhất. Số sao tăng trong kỳ lấy trực tiếp từ bảng tương ứng. |
-| Năm | Top 100 repo theo số ngày UTC riêng biệt có mặt trong bảng ngày trong 365 ngày gần nhất. Khi bằng nhau, ưu tiên hạng tốt nhất đã ghi nhận, rồi tên đầy đủ của repo. Giao diện hiển thị số ngày thực tế có dữ liệu trên 365. |
+| Ngày và tháng | Sắp các repo có mặt trong [GitHub Trending](https://github.com/trending) theo số sao nhận được trong kỳ mà GitHub công bố. |
+| Năm | 100 repo dẫn đầu trong tập dự án [TrendRepo theo dõi](https://trendrepo.dev/about), theo số sao tăng trong 365 ngày gần nhất. [Bảng nguồn](https://trendrepo.dev/?sort=gained&w=1y) |
+| Tổng sao | 100 repo công khai có tổng sao hiện tại cao nhất trên GitHub, kể cả fork. [GitHub Search](https://github.com/search?q=stars%3A%3E10000+fork%3Atrue&type=repositories&s=stars&o=desc) |
 
-Backend lấy hai trang Trending khi khởi động và mỗi ba giờ. Cron hiện có cũng kích hoạt bước này khi dữ liệu đến hạn. HTML gốc đi vào Bronze, các lần quan sát theo ngày vào `silver.github_trends` trên PostgreSQL hoặc SQLite cục bộ. Lỗi từ GitHub giữ lại bảng đã lưu. Lịch sử bắt đầu từ lần thu thập thành công đầu tiên. [Nguồn bảng xếp hạng](https://github.com/trending) · [Mã thu thập](backend/src/etl/github_trends.py)
+Mọi bảng sắp giảm dần theo số sao tương ứng. Các repo bằng điểm được sắp theo tên đầy đủ. Backend kiểm tra dữ liệu khi khởi động và mỗi ba giờ qua lịch thu thập hiện có. Phản hồi gốc được lưu ở Bronze, bản xếp hạng đã kiểm tra được lưu vào `silver.github_trends` trên PostgreSQL hoặc SQLite cục bộ. Nếu nguồn lỗi, API tiếp tục phục vụ bản thành công gần nhất của riêng kỳ đó. [Mã thu thập](backend/src/etl/github_trends.py)
 
 ## Chạy cục bộ
 
@@ -90,7 +91,7 @@ Tất cả đường dẫn trong bảng đều tính từ địa chỉ backend. 
 
 | Phương thức và đường dẫn | Công dụng |
 | --- | --- |
-| `GET /api/github/trending?period=day` | Chấp nhận `day`, `month` hoặc `year`. Lấy các repo theo hạng, thời điểm cập nhật và số ngày có dữ liệu của bảng năm. |
+| `GET /api/github/trending?period=day` | Chấp nhận `day`, `month`, `year` hoặc `all`. Trả các repo theo thứ hạng, thời điểm thu thập và chỉ số xếp hạng (`stars_gained` dùng `gain`, `total_stars` dùng `stars`). |
 | `GET /api/github/repos/{owner}/{repo}` | Xem thông tin đã thu thập, số ngày xuất hiện và tối đa bảy hạng ngày gần nhất của repo. |
 | `GET /health` | Kiểm tra tiến trình API có phản hồi. |
 | `GET /api/sources` | Trả về tên báo, mã nguồn và ngôn ngữ. |

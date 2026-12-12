@@ -70,7 +70,7 @@ def pipeline_status():
 
 
 @app.get("/api/github/trending")
-def github_trending(period: Literal["day", "month", "year"] = "day"):
+def github_trending(period: Literal["day", "month", "year", "all"] = "day"):
     return TrendStore(db_client).board(period)
 
 
