@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, it, expect } from "vitest";
 import RepoRanking from "../RepoRanking";
 import { repositoryUrl, type Board, type Repo } from "@/lib/github";
@@ -18,6 +18,26 @@ describe("GitHub ranking index", () => {
     }
     expect(within(rows[1]).getByText("+0")).toBeDefined();
     expect(screen.queryByRole("link", {name: "Xem từng repo"})).toBeNull();
+  });
+  it("opens only the selected row when clicking its rank, avatar or star count", () => {
+    render(<RepoRanking board={board} period="day"/>);
+    const rows = screen.getAllByRole("row").slice(1);
+    const opened: string[] = [];
+    for (const row of rows) {
+      const link = within(row).getByRole("link");
+      link.addEventListener("click", event => {
+        event.preventDefault();
+        opened.push(link.getAttribute("href")!);
+      });
+    }
+    fireEvent.click(within(rows[0]).getByText("1"));
+    fireEvent.click(rows[1].querySelector("img")!);
+    fireEvent.click(within(rows[0]).getByText("+0"));
+    expect(opened).toEqual([
+      "https://github.com/Octo/Planet",
+      "https://github.com/Octo/Moon",
+      "https://github.com/Octo/Planet",
+    ]);
   });
   it("limits legacy repository redirects to owner/repo names on GitHub", () => {
     expect(repositoryUrl("Octo/my.repo-v2")).toBe("https://github.com/Octo/my.repo-v2");

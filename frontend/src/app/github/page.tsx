@@ -2,6 +2,9 @@ import { permanentRedirect } from "next/navigation";
 import { readApi } from "@/lib/api";
 import { type Board, periodOf, repositoryUrl } from "@/lib/github";
 import RepoRanking from "@/components/RepoRanking";
+import "@fontsource/be-vietnam-pro/400.css";
+import "@fontsource/be-vietnam-pro/600.css";
+import "@fontsource/be-vietnam-pro/700.css";
 import "./trending.css";
 
 export const metadata = {title: "GitHub Trending · VietNews"};

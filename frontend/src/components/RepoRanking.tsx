@@ -1,5 +1,6 @@
 import ReaderHeader from "./ReaderHeader";
 import OwnerImage from "./OwnerImage";
+import RepoRow from "./RepoRow";
 import RepoPeriods from "./RepoPeriods";
 import { boardUrl, date, number, periods, repositoryUrl, rowId, type Board, type Period } from "@/lib/github";
 
@@ -35,22 +36,22 @@ export default function RepoRanking({board, period}: {board: Board | null; perio
         </tr></thead>
         <tbody>{rows.map(repo => {
           const [owner, name] = repo.full_name.split("/");
-          return <tr key={repo.full_name} id={rowId(repo.full_name)} tabIndex={-1}>
+          return <RepoRow key={repo.full_name} id={rowId(repo.full_name)}>
             <td className="rank-col">{repo.rank}</td>
             <th scope="row">
-              <div className="rank-project">
+              <a className="rank-project" href={repositoryUrl(repo.full_name)}
+                aria-label={`Mở ${repo.full_name} trên GitHub`}>
                 <OwnerImage owner={owner}/>
-                <div className="rank-project-copy">
+                <span className="rank-project-copy">
                   <span className="rank-owner">{owner}</span>
-                  <a className="rank-project-link" href={repositoryUrl(repo.full_name)}
-                    aria-label={`Mở ${repo.full_name} trên GitHub`}>{name}</a>
+                  <span className="rank-project-link">{name}</span>
                   {repo.description && <span className="rank-desc" dir="auto">{repo.description}</span>}
-                </div>
-              </div>
+                </span>
+              </a>
             </th>
             <td className="lang-col">{repo.language || "—"}</td>{!total && <td className="total-col">{number(repo.stars)}</td>}
             <td className="metric-col">{total ? number(repo.stars) : `+${number(repo.gain)}`}</td>
-          </tr>;
+          </RepoRow>;
         })}</tbody>
       </table> : <div className="ranking-empty" role="status">
         <p>{board ? "Đang chờ dữ liệu cho kỳ này." : "Chưa tải được bảng xếp hạng."}</p>
